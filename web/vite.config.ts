@@ -2,7 +2,7 @@ import react from "@vitejs/plugin-react";
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
 
-// BASE_PATH is "/Valtrex/" when built for GitHub Pages and "/" locally.
+// The site is served from the root of its domain (Vercel). BASE_PATH is there for hosting under a sub-path.
 export default defineConfig({
   base: process.env.BASE_PATH ?? "/",
   plugins: [react()],

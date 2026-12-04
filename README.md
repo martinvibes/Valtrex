@@ -4,8 +4,8 @@
 (`checkUpkeep` / `performUpkeep`, and log-trigger `checkLog`) on [Reactive Network](https://reactive.network),
 unmodified. There is no bot to host and no off-chain workflow to write, and the check still runs on-chain.
 
-- Site: <https://martinvibes.github.io/Valtrex/>
-- Live console, with a form to register your own upkeep: <https://martinvibes.github.io/Valtrex/console/>
+- Site: <https://valtrex-reactive.vercel.app/>
+- Live console, with a form to register your own upkeep: <https://valtrex-reactive.vercel.app/console/>
 - Built for the Reactive Omni Buildathon, "Set It and Forget It" track.
 
 <!-- evidence:start -->
@@ -160,7 +160,7 @@ The site is in [web/](web): `npm ci && npm run dev`.
 
 ## Register your own upkeep
 
-Use the [console](https://martinvibes.github.io/Valtrex/console/#register), or call the hub directly:
+Use the [console](https://valtrex-reactive.vercel.app/console/#register), or call the hub directly:
 
 1. Read `runner.forwarderOf(hub.jobCount() + 1)` on the destination chain. If your upkeep restricts who may call
    `performUpkeep`, authorise that address.
