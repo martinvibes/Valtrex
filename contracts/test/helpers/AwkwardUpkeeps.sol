@@ -92,3 +92,43 @@ contract LogRecorder {
         return seen.topics;
     }
 }
+
+/// @notice `checkUpkeep` burns almost all the gas it is given, then says yes with `pad` bytes of data.
+contract HogCheck {
+    uint256 public performs;
+    uint256 private immutable PAD;
+    uint256 private immutable LEAVE;
+
+    constructor(uint256 pad, uint256 leave) {
+        PAD = pad;
+        LEAVE = leave;
+    }
+
+    function checkUpkeep(bytes calldata) external view returns (bool, bytes memory) {
+        bytes memory data = new bytes(PAD);
+        uint256 leave = LEAVE;
+        while (gasleft() > leave) { }
+        return (true, data);
+    }
+
+    function performUpkeep(bytes calldata) external {
+        performs += 1;
+    }
+}
+
+/// @notice `checkUpkeep` says yes with `pad` bytes of data, `performUpkeep` burns all the gas it is given.
+contract HogPerform {
+    uint256 private immutable PAD;
+
+    constructor(uint256 pad) {
+        PAD = pad;
+    }
+
+    function checkUpkeep(bytes calldata) external view returns (bool, bytes memory) {
+        return (true, new bytes(PAD));
+    }
+
+    function performUpkeep(bytes calldata) external pure {
+        while (true) { }
+    }
+}

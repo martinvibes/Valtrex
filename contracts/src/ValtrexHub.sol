@@ -235,7 +235,9 @@ contract ValtrexHub is AbstractReactive {
     /// @notice A log-trigger dispatch keeps its log for retries only if the log's data is at most this long.
     uint256 public constant MAX_KEPT_LOG_DATA_BYTES = 128;
     uint32 public constant DEFAULT_CALLBACK_GAS = 1_000_000;
-    uint32 public constant MIN_CALLBACK_GAS = 200_000;
+    /// @dev A job's first callback also deploys its forwarder, and Reactive's callback proxy keeps
+    ///      part of the limit for itself. Below this a first run could not finish.
+    uint32 public constant MIN_CALLBACK_GAS = 400_000;
     uint32 public constant MAX_CALLBACK_GAS = 3_000_000;
     /// @notice The most the owner may charge for a unit of destination gas, in REACT wei.
     uint256 public constant MAX_CALLBACK_GAS_PRICE = 100 gwei;

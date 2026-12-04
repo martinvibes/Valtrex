@@ -29,6 +29,9 @@ contract ValtrexRunner is AbstractCallback, IValtrexRunner {
     uint256 private constant MAX_CHECK_RETURN_BYTES = 8192;
     /// @dev Gas held back so the outcome can always be stored and acknowledged.
     uint256 private constant FINALIZE_GAS = 60_000;
+    /// @dev Deploying a job's forwarder takes about 125,000 gas. It is attempted only with this much to
+    ///      spare on top of FINALIZE_GAS, so that it can never eat into the acknowledgement's share.
+    uint256 private constant FORWARDER_DEPLOY_GAS = 150_000;
 
     /// @dev Carries a simulated check's answer out of the call that is rolled back.
     error SimulationResult(bool upkeepNeeded, bytes performData);
@@ -64,8 +67,10 @@ contract ValtrexRunner is AbstractCallback, IValtrexRunner {
         emit UpkeepExecuted(jobId, dispatchId, outcome, false, gasAtStart - gasleft());
     }
 
-    /// @notice The address that will call `performUpkeep` for a job. Known before the forwarder exists,
-    ///         so an upkeep owner can authorise it up front.
+    /// @notice The address that will call `performUpkeep` for a job. It depends only on this runner and
+    ///         the job id, so it is known as soon as the job is registered, before the forwarder exists.
+    /// @dev Authorise it on the upkeep after registering, never for a job id you expect to get: ids go
+    ///      to whoever registers first.
     function forwarderOf(uint256 jobId) public view returns (address) {
         return address(
             uint160(
@@ -107,6 +112,16 @@ contract ValtrexRunner is AbstractCallback, IValtrexRunner {
         private
         returns (uint8)
     {
+        // The forwarder is put in place before the check, while the gas left is still known. Doing it
+        // afterwards would mean deploying with whatever an arbitrary check happened to leave.
+        address forwarder = forwarderOf(jobId);
+        if (forwarder.code.length == 0) {
+            if (gasleft() <= FINALIZE_GAS + FORWARDER_DEPLOY_GAS) return OUTCOME_CHECK_FAILED;
+            try new UpkeepForwarder{ salt: bytes32(jobId) }() { }
+            catch {
+                return OUTCOME_CHECK_FAILED;
+            }
+        }
         if (gasleft() <= FINALIZE_GAS) return OUTCOME_CHECK_FAILED;
 
         bytes memory performData;
@@ -123,14 +138,6 @@ contract ValtrexRunner is AbstractCallback, IValtrexRunner {
             }
             (upkeepNeeded, performData) = abi.decode(reason, (bool, bytes));
             if (!upkeepNeeded) return OUTCOME_NOT_NEEDED;
-        }
-
-        address forwarder = forwarderOf(jobId);
-        if (forwarder.code.length == 0) {
-            try new UpkeepForwarder{ salt: bytes32(jobId) }() { }
-            catch {
-                return OUTCOME_PERFORM_FAILED;
-            }
         }
 
         if (gasleft() <= FINALIZE_GAS) return OUTCOME_PERFORM_FAILED;

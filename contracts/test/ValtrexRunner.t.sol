@@ -23,8 +23,12 @@ import {
     WritingCheck,
     ReturnBomb,
     SenderRecorder,
-    LogRecorder
+    LogRecorder,
+    HogCheck,
+    HogPerform
 } from "./helpers/AwkwardUpkeeps.sol";
+import { ISystemContract } from "@reactive/src/interfaces/ISystemContract.sol";
+import { EnvironmentDeployer } from "reactive-test-lib/env/EnvironmentDeployer.sol";
 
 contract ValtrexRunnerTest is Test {
     uint8 constant PERFORMED = 1;
@@ -343,6 +347,78 @@ contract ValtrexRunnerTest is Test {
         assertEq(target.seenCheckData(), hex"c0ffee");
         // Reactive's log record carries no timestamp, so the runner stamps the delivery time.
         assertEq(timestamp, 1_800_000_000);
+    }
+
+    // ------------------------------------------------------ never out of gas
+
+    /// @dev A delivery with a chosen amount of gas and every account cold, as on a real chain.
+    function _deliverCold(uint256 jobId, uint256 dispatchId, address target, uint256 gas_) internal returns (bool ok) {
+        bytes memory call_ = abi.encodeCall(runner.execute, (hub, jobId, dispatchId, target, new bytes(256), ""));
+        vm.cool(address(runner));
+        vm.cool(target);
+        vm.cool(runner.forwarderOf(jobId));
+        vm.prank(proxy);
+        (ok,) = address(runner).call{ gas: gas_ }(call_);
+    }
+
+    /// The first time a job runs, its forwarder has to be deployed too. A check that left almost no gas
+    /// used to let that deployment eat what was held back for the acknowledgement, and `execute` ran out
+    /// of gas: a callback paid for, nothing recorded, and five retries ending the same way.
+    function test_checkThatUsesAllItsGasIsStillAcknowledgedOnTheJobsFirstRun() public {
+        HogCheck target = new HogCheck(0, 3000);
+
+        assertTrue(_deliverCold(7, 100, address(target), 1_000_000), "execute() ran out of gas");
+
+        assertEq(runner.outcomeOf(100), PERFORM_FAILED, "the check said yes and nothing was left to perform with");
+    }
+
+    function test_executeNeverRunsOutOfGasWhateverTheUpkeepDoesWithIt() public {
+        address[4] memory targets = [
+            address(new HogCheck(0, 3000)),
+            address(new HogCheck(8000, 6000)),
+            address(new HogPerform(0)),
+            address(new HogPerform(8000))
+        ];
+        uint256 snapshot = vm.snapshotState();
+        // About 250,000 reaches the runner from a callback with the smallest gas limit the hub accepts.
+        // The scan starts well below that, where the forwarder cannot be afforded at all.
+        for (uint256 t = 0; t < targets.length; ++t) {
+            for (uint256 gas_ = 100_000; gas_ <= 3_000_000; gas_ += 25_000) {
+                assertTrue(_deliverCold(1, 1, targets[t], gas_), "execute() ran out of gas");
+                assertTrue(runner.outcomeOf(1) != 0, "no outcome recorded");
+                vm.revertToState(snapshot);
+            }
+        }
+    }
+
+    /// The hub accepts gas limits from 400,000. Through Reactive's real callback proxy, that must be enough
+    /// for a job's very first run: deploy its forwarder, check, perform and acknowledge.
+    function test_smallestGasLimitTheHubAcceptsCoversAJobsFirstRunThroughTheRealProxy() public {
+        address sender = makeAddr("reactiveCallbackSender");
+        address[] memory senders = new address[](1);
+        senders[0] = sender;
+        address realProxy = EnvironmentDeployer.deployCallbackProxy(address(this), senders);
+        ValtrexRunner viaProxy = new ValtrexRunner(IPayable(payable(realProxy)), hub);
+        SenderRecorder target = new SenderRecorder();
+        vm.txGasPrice(0);
+        vm.fee(0);
+
+        ISystemContract.CallbackConfiguration_V_1_0 memory config = ISystemContract.CallbackConfiguration_V_1_0({
+            chainId: block.chainid,
+            recipient: address(viaProxy),
+            gasLimit: 400_000,
+            payload: abi.encodeCall(viaProxy.execute, (hub, 1, 1, address(target), "", ""))
+        });
+        vm.cool(address(viaProxy));
+        vm.cool(address(target));
+        vm.cool(realProxy);
+        vm.prank(sender, sender);
+        (bool delivered,) =
+            realProxy.call{ gas: 400_000 }(abi.encodeWithSignature("deliverCallback(uint8,bytes)", uint8(0), abi.encode(config)));
+
+        assertTrue(delivered);
+        assertEq(viaProxy.outcomeOf(1), PERFORMED);
+        assertEq(target.lastSender(), viaProxy.forwarderOf(1));
     }
 
     // ---------------------------------------------------------------- utils

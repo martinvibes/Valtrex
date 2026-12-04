@@ -852,7 +852,7 @@ contract ValtrexHubTest is ReactiveTest {
 
     function test_registrationRejectsCallbackGasOutsideTheSupportedRange() public {
         ValtrexHub.JobParams memory p = _job(address(monitor), _transfersFrom(alice));
-        p.gasLimit = 199_999;
+        p.gasLimit = 399_999; // too little for a first run: the job's forwarder has to be deployed in it
         vm.expectRevert(ValtrexHub.InvalidGasLimit.selector);
         hub.registerJob{ value: 1 ether }(p);
         p.gasLimit = 3_000_001;
