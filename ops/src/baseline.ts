@@ -67,12 +67,13 @@ async function main() {
       file.pollsMade++;
       const [needed, performData] = await c.D.readContract({ ...control, functionName: "checkUpkeep", args: ["0x"] });
       if (!needed) continue;
+      const noticedAt = Date.now();
       const hash = await D.writeContract({ ...control, functionName: "performUpkeep", args: [performData] });
       const receipt = await c.D.waitForTransactionReceipt({ hash, pollingInterval: 250 });
       const block = await c.D.getBlock({ blockNumber: receipt.blockNumber });
       if (current && !current.performed) {
         current.performed = { txHash: hash, block: receipt.blockNumber.toString(), timestamp: Number(block.timestamp) };
-        current.noticedAfterMs = Date.now() - originSeenAt;
+        current.noticedAfterMs = noticedAt - originSeenAt;
       }
     }
   })();

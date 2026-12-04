@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  contracts:
+    name: Contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.2.2
+      - name: Build, and fail if a contract is over the size limit
+        working-directory: contracts
+        run: forge build --sizes --skip test
+      - name: Test
+        working-directory: contracts
+        run: forge test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Vendored Chainlink contracts are byte-identical to the published package
+        run: node tools/vendor-chainlink.mjs --check
+
+  tooling:
+    name: Scripts and site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.2.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compile contracts (the scripts read their ABIs)
+        working-directory: contracts
+        run: forge build --skip test
+      - name: Scripts type-check and generated ABIs are current
+        working-directory: ops
+        run: |
+          npm ci
+          npm run typecheck
+          npm run abi -- --check
+      - name: Site builds
+        working-directory: web
+        run: |
+          npm ci
+          npm run build

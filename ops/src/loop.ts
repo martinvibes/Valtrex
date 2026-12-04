@@ -258,6 +258,7 @@ export type BaselineFile = {
   pollsMade: number;
   started: string;
   finished?: string;
+  /** `noticedAfterMs`: when the poll that found the work was made, counted from this script seeing the origin transaction mined. */
   loops: { n: number; origin: Stamp; performed?: Stamp; noticedAfterMs?: number }[];
 };
 

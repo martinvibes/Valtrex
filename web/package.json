@@ -1,0 +1,27 @@
+{
+  "name": "valtrex-web",
+  "private": true,
+  "type": "module",
+  "description": "Landing page and live console for Valtrex",
+  "scripts": {
+    "data": "node scripts/data.mjs",
+    "dev": "node scripts/data.mjs && vite",
+    "build": "node scripts/data.mjs && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "^5.1.0",
+    "@fontsource-variable/red-hat-mono": "^5.1.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "viem": "^2.21.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.6.0",
+    "vite": "^6.0.0"
+  }
+}
