@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import { addressUrl, chainName, LASNA_ID, LASNA_NAME, txUrl } from "./links";
 import { bundle, deployed, dest, DEST_CHAIN_ID, isRehearsal } from "./data";
 
@@ -30,73 +32,128 @@ export function Addr({ chainId, address, full }: { chainId: number; address?: st
   );
 }
 
-function Mark() {
+/** A lamp and its two beams. */
+export function Mark() {
   return (
-    <svg viewBox="0 0 30 22" aria-hidden="true">
-      <path d="M1 3h28M1 19h28" stroke="var(--ink)" strokeWidth="1.6" />
-      <path d="M3 3l7 16 6-16 6 16" fill="none" stroke="var(--red)" strokeWidth="2.6" strokeLinejoin="round" strokeLinecap="round" />
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 12 1 6.2v11.6ZM12 12l11-5.8v11.6Z" fill="var(--bone)" opacity="0.92" />
+      <circle cx="12" cy="12" r="5.6" fill="var(--ink)" />
+      <circle cx="12" cy="12" r="3.7" fill="var(--lamp)" />
+    </svg>
+  );
+}
+
+export function Arrow() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+      <path d="M3 8h10M9 4l4 4-4 4" />
     </svg>
   );
 }
 
 export function Top({ here }: { here: "home" | "console" }) {
   return (
-    <header className="wrap top">
-      <a className="wordmark" href={HOME}>
-        <Mark />
-        Valtrex
-      </a>
-      <nav aria-label="Main">
+    <>
+      <header className="wrap nav">
+        <a className="brand" href={HOME}>
+          <Mark />
+          Valtrex
+        </a>
+        <nav aria-label="Main">
+          {here === "home" ? (
+            <>
+              <a href="#gets">What a job gets</a>
+              <a href="#loop">How a loop runs</a>
+              <a href="#measured">Measured</a>
+              <a href="#limits">Limits</a>
+            </>
+          ) : (
+            <>
+              <a href={HOME}>What Valtrex is</a>
+              <a href={`${HOME}#measured`}>Measured</a>
+              <a href="#register">Register</a>
+            </>
+          )}
+          <a href={REPO} target="_blank" rel="noreferrer">
+            Source
+          </a>
+        </nav>
         {here === "home" ? (
-          <>
-            <a className="optional" href="#loop">How a loop travels</a>
-            <a className="optional" href="#measured">Measurements</a>
-            <a className="optional" href="#limits">Limits</a>
-          </>
+          <a className="pill solid sm" href={CONSOLE}>
+            Open console
+          </a>
         ) : (
-          <a className="optional" href={HOME}>What Valtrex is</a>
-        )}
-        <a href={REPO} target="_blank" rel="noreferrer">GitHub</a>
-        {here === "home" && (
-          <a className="button small" href={CONSOLE}>
-            Open the console
+          <a className="pill solid sm" href="#register">
+            Register an upkeep
           </a>
         )}
-      </nav>
-    </header>
+      </header>
+      <RehearsalNotice />
+    </>
   );
 }
 
 export function RehearsalNotice() {
   if (!isRehearsal) return null;
   return (
-    <p className="notice">
-      {deployed
-        ? "What you see here was recorded in a rehearsal on local forks of Base Sepolia and Reactive Lasna, against Reactive's deployed system contract and callback proxy. Explorer links will not resolve until the public testnet run replaces it."
-        : "Valtrex is not deployed yet, so there is nothing live to show."}
-    </p>
+    <div className="notice">
+      <div className="wrap">
+        <b>{deployed ? "Rehearsal data" : "Not deployed"}</b>
+        {deployed
+          ? "Recorded on local forks of Base Sepolia and Reactive Lasna, through Reactive's deployed system contract and callback proxy. Explorer links resolve once the public testnet run replaces it."
+          : "There is no deployment to show yet."}
+      </div>
+    </div>
   );
 }
 
 export function Footer() {
   return (
-    <footer>
-      <div className="wrap cols">
-        <dl>
-          <dt>Hub, on {LASNA_NAME}</dt>
-          <dd><Addr chainId={LASNA_ID} address={deployed?.hub?.address} full /></dd>
-          <dt>Runner, on {chainName(DEST_CHAIN_ID)}</dt>
-          <dd><Addr chainId={DEST_CHAIN_ID} address={dest?.runner?.address} full /></dd>
-        </dl>
-        <dl>
-          <dt>Chainlink ERC20BalanceMonitor, unmodified</dt>
-          <dd><Addr chainId={DEST_CHAIN_ID} address={dest?.monitor?.address} full /></dd>
-          <dt>Source, tests and every recorded loop</dt>
-          <dd><a href={REPO} target="_blank" rel="noreferrer">github.com/martinvibes/Valtrex</a></dd>
+    <footer className="foot-wrap">
+      <div className="wrap">
+        <div className="foot-top">
+          <a className="brand" href={HOME}>
+            <Mark />
+            Valtrex
+          </a>
+          <nav aria-label="Footer">
+            <a href={CONSOLE}>Console</a>
+            <a href={`${CONSOLE}#register`}>Register an upkeep</a>
+            <a href={`${HOME}#loop`}>How a loop runs</a>
+            <a href={EVIDENCE} target="_blank" rel="noreferrer">
+              Every recorded loop
+            </a>
+            <a href={`${REPO}/tree/main/contracts/src`} target="_blank" rel="noreferrer">
+              Contracts
+            </a>
+            <a href={REPO} target="_blank" rel="noreferrer">
+              Source code
+            </a>
+          </nav>
+        </div>
+        <dl className="foot-addr">
+          <div>
+            <dt>Hub, on {LASNA_NAME}</dt>
+            <dd>
+              <Addr chainId={LASNA_ID} address={deployed?.hub?.address} full />
+            </dd>
+          </div>
+          <div>
+            <dt>Runner, on {chainName(DEST_CHAIN_ID)}</dt>
+            <dd>
+              <Addr chainId={DEST_CHAIN_ID} address={dest?.runner?.address} full />
+            </dd>
+          </div>
+          <div>
+            <dt>Chainlink ERC20BalanceMonitor, unmodified</dt>
+            <dd>
+              <Addr chainId={DEST_CHAIN_ID} address={dest?.monitor?.address} full />
+            </dd>
+          </div>
         </dl>
         <p className="fine">
           Built for the Reactive Omni Buildathon. Testnet software, not audited. Chainlink is a trademark of its owner; Valtrex is not affiliated with Chainlink and runs contracts published
-          under the MIT licence in <code>@chainlink/contracts</code>.
+          under the MIT licence in @chainlink/contracts.
         </p>
       </div>
     </footer>

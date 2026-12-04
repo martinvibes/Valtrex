@@ -4,7 +4,7 @@ import { formatEther, isAddress, isHex, parseEther, parseEventLogs, toEventSelec
 import { chainName, connect, D, Feed, HUB, hubAbi, injected, L, lasna, readHub, RUNNER, runnerAbi, useLasna, wallet, type FeedRow, type HubState, type Job } from "./chain";
 import { deployed, DEST_CHAIN_ID } from "./data";
 import { LASNA_ID, LASNA_NAME, ORIGIN_CHAINS } from "./links";
-import { Addr, Footer, RehearsalNotice, Top, Tx } from "./shared";
+import { Addr, Footer, Top, Tx } from "./shared";
 import "./styles.css";
 
 const IGNORE = 0xa65f96fc951c35ead38878e0f0b7a3c744a6f5ccc1476b313353ce31712313adn;
@@ -81,54 +81,73 @@ async function send(address: Address, call: { functionName: string; args: readon
 }
 
 // ----------------------------------------------------------------- status
-function Status({ state, error }: { state: HubState | null; error: string | null }) {
-  if (!state) {
-    return (
-      <div className="status">
-        <span className="verdict">
-          <i className={`lamp ${error ? "bad" : "wait"}`} />
-          {error ? "Cannot reach the chain" : "Reading the hub"}
-        </span>
-        {error && <span className="fine">{error}</span>}
-      </div>
-    );
-  }
-  const problems = [
+function problemsOf(state: HubState) {
+  return [
     state.hubDebt > 0n && `the hub owes Reactive ${react(state.hubDebt)} lREACT`,
     state.runnerDebt > 0n && `the runner owes the callback proxy ${react(state.runnerDebt, 6)} ETH`,
     state.hubBalance < state.owedToJobs && "the hub holds less than it owes its jobs",
   ].filter(Boolean) as string[];
+}
+
+function Verdict({ state, error }: { state: HubState | null; error: string | null }) {
+  if (!state) {
+    return (
+      <span className="verdict">
+        <i className={`lamp-dot ${error ? "bad" : "wait"}`} />
+        {error ? "Cannot reach the chain" : "Reading the hub"}
+      </span>
+    );
+  }
+  const bad = problemsOf(state).length > 0;
+  return (
+    <span className="verdict">
+      <i className={`lamp-dot ${bad ? "bad" : ""}`} />
+      {bad ? "Needs attention" : "Healthy, no debt anywhere"}
+    </span>
+  );
+}
+
+function Status({ state, error }: { state: HubState | null; error: string | null }) {
+  if (!state) return error ? <p className="empty status">{error}</p> : null;
+  const problems = problemsOf(state);
   const active = state.jobs.filter((j) => j.status === "active").length;
   return (
-    <div className="status">
-      <span className="verdict">
-        <i className={`lamp ${problems.length ? "bad" : ""}`} />
-        {problems.length ? "Needs attention" : "Healthy, no debt anywhere"}
-      </span>
+    <div className="card status">
       <dl>
         <div>
           <dt>Jobs</dt>
           <dd>
-            {active} active of {state.jobCount.toString()}
+            {active} active
+            <small>of {state.jobCount.toString()} registered</small>
           </dd>
         </div>
         <div>
           <dt>Dispatches</dt>
           <dd>
-            {state.dispatchCount.toString()}, {state.open.toString()} waiting for an answer
+            {state.dispatchCount.toString()}
+            <small>{state.open.toString()} waiting for an answer</small>
           </dd>
         </div>
         <div>
           <dt>Timer</dt>
-          <dd>{state.cronSubscribed ? "listening" : "off, nothing pending"}</dd>
+          <dd>
+            {state.cronSubscribed ? "Listening" : "Off"}
+            <small>{state.cronSubscribed ? "something is pending" : "nothing pending"}</small>
+          </dd>
         </div>
         <div>
           <dt>Owed to jobs</dt>
-          <dd>{react(state.owedToJobs)} lREACT</dd>
+          <dd>
+            {react(state.owedToJobs)} lREACT
+            <small>hub holds {react(state.hubBalance)}</small>
+          </dd>
         </div>
         <div>
           <dt>Reactive block</dt>
-          <dd>{state.head.toLocaleString("en-US")}</dd>
+          <dd>
+            {state.head.toLocaleString("en-US")}
+            <small>read every five seconds</small>
+          </dd>
         </div>
       </dl>
       {problems.length > 0 && <p className="message error">{problems.join("; ")}.</p>}
@@ -160,7 +179,7 @@ function JobRow({ job, me, min, onDone }: { job: Job; me: Address | null; min: b
     <tr>
       <td className="num">{job.id.toString()}</td>
       <td>
-        <span className={`pill ${job.status}`}>{job.status === "off" ? "out of funds or paused" : job.status}</span>
+        <span className={`chip ${job.status}`}>{job.status === "off" ? "paused or out of funds" : job.status}</span>
       </td>
       <td>{job.kind}</td>
       <td>
@@ -176,33 +195,33 @@ function JobRow({ job, me, min, onDone }: { job: Job; me: Address | null; min: b
         {mine ? (
           <div className="rowactions">
             {job.status !== "cancelled" && (
-              <button className="button small quiet" disabled={!!busy} onClick={() => act("Add funds", "fundJob", min * 5n)}>
+              <button className="btn xs" disabled={!!busy} onClick={() => act("Add funds", "fundJob", min * 5n)}>
                 Add {react(min * 5n)} lREACT
               </button>
             )}
             {job.status === "active" && !job.kind.startsWith("once") && (
-              <button className="button small quiet" disabled={!!busy} onClick={() => act("Check now", "poke")}>
+              <button className="btn xs" disabled={!!busy} onClick={() => act("Check now", "poke")}>
                 Check now
               </button>
             )}
             {job.status === "active" && (
-              <button className="button small quiet" disabled={!!busy} onClick={() => act("Pause", "pauseJob")}>
+              <button className="btn xs" disabled={!!busy} onClick={() => act("Pause", "pauseJob")}>
                 Pause
               </button>
             )}
             {job.status === "off" && (
-              <button className="button small quiet" disabled={!!busy} onClick={() => act("Resume", "resumeJob")}>
+              <button className="btn xs" disabled={!!busy} onClick={() => act("Resume", "resumeJob")}>
                 Resume
               </button>
             )}
             {(job.status !== "cancelled" || job.balance > 0n) && (
-              <button className="button small quiet" disabled={!!busy} onClick={() => act("Cancel and refund", "cancelJob")}>
+              <button className="btn xs" disabled={!!busy} onClick={() => act("Cancel and refund", "cancelJob")}>
                 {job.status === "cancelled" ? "Collect the rest" : "Cancel and refund"}
               </button>
             )}
             {job.status === "cancelled" && job.balance === 0n && !note && <span className="fine">Yours. Cancelled and refunded.</span>}
             {busy && <span className="fine">{busy}: confirm in your wallet…</span>}
-            {note && <span className={`fine${note.bad ? " message error" : ""}`}>{note.text}</span>}
+            {note && <span className={`fine${note.bad ? " error" : ""}`}>{note.text}</span>}
           </div>
         ) : (
           <Addr chainId={lasna.id} address={job.owner} />
@@ -214,7 +233,7 @@ function JobRow({ job, me, min, onDone }: { job: Job; me: Address | null; min: b
 
 function Jobs({ state, me, onDone }: { state: HubState | null; me: Address | null; onDone: () => void }) {
   return (
-    <section className="console-section">
+    <section className="console-section" id="jobs">
       <h2>Jobs</h2>
       {!state ? (
         <p className="empty">Reading jobs from the hub.</p>
@@ -251,7 +270,7 @@ function Jobs({ state, me, onDone }: { state: HubState | null; me: Address | nul
 function Loops({ rows, complete, state }: { rows: FeedRow[]; complete: boolean; state: HubState | null }) {
   const longest = Math.max(1, ...rows.map((r) => r.roundTripBlocks ?? 0));
   return (
-    <section className="console-section">
+    <section className="console-section" id="loops">
       <h2>Recent loops</h2>
       {rows.length === 0 ? (
         <p className="empty">
@@ -304,14 +323,14 @@ function Loops({ rows, complete, state }: { rows: FeedRow[]; complete: boolean; 
                       )}
                     </td>
                     <td>
-                      <span className={`pill ${r.outcome === "performed" ? "performed" : r.outcome === "not needed" ? "idle" : r.outcome ? "failed" : "open"}`}>{r.outcome ?? "in flight"}</span>
+                      <span className={`chip ${r.outcome === "performed" ? "performed" : r.outcome === "not needed" ? "idle" : r.outcome ? "failed" : "open"}`}>{r.outcome ?? "in flight"}</span>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <p className="fine" style={{ marginTop: 12 }}>
+          <p className="fine under">
             Read straight from the hub's events on Reactive{complete ? ", back to its first block" : ", most recent first"}. Updates every five seconds.
           </p>
         </>
@@ -342,9 +361,8 @@ function Register({ state, me, openWallet, walletError, onDone }: { state: HubSt
   const [topic2, setTopic2] = useState("");
   const [every, setEvery] = useState("6");
   const [checkData, setCheckData] = useState("");
-  const [fund, setFund] = useState("1");
+  const [fund, setFund] = useState("0.5");
   const [probe, setProbe] = useState<{ text: string; bad?: boolean } | null>(null);
-  const [nextForwarder, setNextForwarder] = useState<Address | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ jobId: bigint; forwarder: Address; tx: Hex } | { error: string } | null>(null);
 
@@ -357,18 +375,6 @@ function Register({ state, me, openWallet, walletError, onDone }: { state: HubSt
       return null;
     }
   }, [signature]);
-
-  // The forwarder for the next job id: the address the upkeep will see as its caller.
-  useEffect(() => {
-    if (!state || !RUNNER) return;
-    let live = true;
-    D.readContract({ address: RUNNER, abi: runnerAbi, functionName: "forwarderOf", args: [state.jobCount + 1n] })
-      .then((a) => live && setNextForwarder(a))
-      .catch(() => live && setNextForwarder(null));
-    return () => {
-      live = false;
-    };
-  }, [state?.jobCount]);
 
   // Ask the contract itself whether it answers the check this kind of job will make.
   useEffect(() => {
@@ -454,7 +460,7 @@ function Register({ state, me, openWallet, walletError, onDone }: { state: HubSt
     <section className="console-section" id="register">
       <h2>Register an upkeep</h2>
       <form className="register" onSubmit={submit}>
-        <div>
+        <div className="card fields">
           <label className="field">
             <span>Upkeep contract on {chainName(DEST_CHAIN_ID)}</span>
             <input className="hex" type="text" value={target} onChange={(e) => setTarget(e.target.value.trim())} placeholder="0x…" spellCheck={false} autoComplete="off" />
@@ -468,7 +474,7 @@ function Register({ state, me, openWallet, walletError, onDone }: { state: HubSt
               <label className="choice">
                 <input type="radio" name="kind" checked={kind === "event"} onChange={() => setKind("event")} />
                 <b>An event</b>
-                <small>When the event is emitted, check, and perform if needed. A burst of events is one check and one follow-up.</small>
+                <small>Check when the event is emitted, and perform if needed. A burst is one check and one follow-up.</small>
               </label>
               <label className="choice">
                 <input type="radio" name="kind" checked={kind === "timer"} onChange={() => setKind("timer")} />
@@ -477,8 +483,8 @@ function Register({ state, me, openWallet, walletError, onDone }: { state: HubSt
               </label>
               <label className="choice">
                 <input type="radio" name="kind" checked={kind === "log"} onChange={() => setKind("log")} />
-                <b>Each log, as a log-trigger upkeep</b>
-                <small>Exactly one run per matching log, which is passed to checkLog in Chainlink's Log format.</small>
+                <b>Each log</b>
+                <small>A log-trigger upkeep: one run per matching log, passed to checkLog in Chainlink's Log format.</small>
               </label>
             </div>
           </fieldset>
@@ -540,30 +546,35 @@ function Register({ state, me, openWallet, walletError, onDone }: { state: HubSt
             <label className="field">
               <span>Funding, in lREACT</span>
               <input type="number" min={0} step="0.1" value={fund} onChange={(e) => setFund(e.target.value)} />
-              <small>Spent as the job runs. Whatever is left is refunded when you cancel.</small>
+              <small>Spent as the job runs. At least {react(min)}. What is left is refunded when you cancel.</small>
             </label>
           </div>
         </div>
 
-        <aside className="slip">
-          <h3>Before you register</h3>
+        <aside className="card slip">
+          <h3>How it goes</h3>
           <dl>
-            <dt>Your upkeep will be called by</dt>
-            <dd>{nextForwarder ? <Addr chainId={DEST_CHAIN_ID} address={nextForwarder} full /> : "–"}</dd>
-            <dt>What that means</dt>
-            <dd>
-              If your contract only lets one address call performUpkeep, set it to this forwarder. It belongs to the next job to be registered; if someone registers before you, the
-              address shown after registration is the one that counts.
-            </dd>
-            <dt>Where the job is paid for</dt>
-            <dd>On {lasna.name}, in lREACT. Your wallet will be asked to switch network.</dd>
+            <div>
+              <dt>1. Register and fund</dt>
+              <dd>On {lasna.name}, in lREACT. Your wallet will be asked to switch network.</dd>
+            </div>
+            <div>
+              <dt>2. Authorise the forwarder</dt>
+              <dd>
+                Once the job exists, its forwarder appears here. If your contract restricts who may call performUpkeep, set it to that address. It belongs to your job alone.
+              </dd>
+            </div>
+            <div>
+              <dt>3. Leave it</dt>
+              <dd>The job runs until you pause or cancel it, or its balance reaches the floor.</dd>
+            </div>
           </dl>
           {!me ? (
-            <button type="button" className="button" onClick={openWallet}>
+            <button type="button" className="pill solid" onClick={openWallet}>
               Connect a wallet
             </button>
           ) : (
-            <button type="submit" className="button" disabled={busy || problems.length > 0 || !HUB}>
+            <button type="submit" className="pill solid" disabled={busy || problems.length > 0 || !HUB}>
               {busy ? "Confirm in your wallet…" : `Register and fund with ${fund || "0"} lREACT`}
             </button>
           )}
@@ -572,7 +583,8 @@ function Register({ state, me, openWallet, walletError, onDone }: { state: HubSt
           {result && "error" in result && <p className="message error">{result.error}</p>}
           {result && "jobId" in result && (
             <p className="message ok">
-              Registered as job {result.jobId.toString()} in <Tx chainId={lasna.id} hash={result.tx} />. Its forwarder is <Addr chainId={DEST_CHAIN_ID} address={result.forwarder} full />.
+              Registered as job {result.jobId.toString()} in <Tx chainId={lasna.id} hash={result.tx} />. Its forwarder is <Addr chainId={DEST_CHAIN_ID} address={result.forwarder} full />. If
+              your upkeep restricts its caller, authorise this address now.
             </p>
           )}
         </aside>
@@ -589,10 +601,17 @@ function Console() {
     <div className="page">
       <Top here="console" />
       <main className="wrap">
-        <h1 style={{ fontSize: "clamp(40px, 6vw, 76px)" }}>Console</h1>
-        <RehearsalNotice />
+        <div className="console-head">
+          <div>
+            <p className="eyebrow">
+              The hub on {LASNA_NAME}, read live <b>&gt;</b>
+            </p>
+            <h1>Console</h1>
+          </div>
+          {HUB && <Verdict state={state} error={error} />}
+        </div>
         {!HUB ? (
-          <p className="empty">There is no deployment to read. Deploy Valtrex with the scripts in the repository's ops folder, then rebuild this site.</p>
+          <p className="empty status">There is no deployment to read. Deploy Valtrex with the scripts in the repository's ops folder, then rebuild this site.</p>
         ) : (
           <>
             <Status state={state} error={error} />
