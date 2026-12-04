@@ -188,6 +188,31 @@ contract ValtrexHubTest is ReactiveTest {
         assertEq(token.balanceOf(alice), 9 ether);
     }
 
+    function test_settlementRecordsWhereAndHowTheCallbackRan() public {
+        uint256 jobId = _registerMonitorJob();
+        _spend(alice, 9 ether);
+        _cycle();
+        uint256 dispatchId = hub.getJob(jobId).pending;
+
+        // The acknowledgement as Reactive hands it over on a live network: with the hash of the
+        // destination transaction that emitted it (the test harness leaves that field empty).
+        IReactive.LogRecord memory ack;
+        ack.chainId = BASE;
+        ack.contractAddress = address(runner);
+        ack.topic0 = ACK;
+        ack.topic1 = jobId;
+        ack.topic2 = dispatchId;
+        ack.data = abi.encode(uint8(1), false, uint256(123_456));
+        ack.opCode = 3;
+        ack.txHash = 0xd357;
+        vm.roll(block.number + 4);
+
+        vm.expectEmit(address(hub));
+        emit ValtrexHub.Settled(jobId, dispatchId, 1, 4, false, BASE, 0xd357, 123_456);
+        _asSystem();
+        hub.react(ack);
+    }
+
     // ========================================================== coalescing
 
     function test_burstOfEventsCostsOneCheckPlusOneFollowUp() public {

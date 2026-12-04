@@ -177,7 +177,20 @@ contract ValtrexHub is AbstractReactive {
     /// @param outcome The runner's OUTCOME_* value: 1 performed, 2 not needed, 3 check failed, 4 perform failed.
     /// @param roundTripBlocks Reactive blocks from the first request to this acknowledgement.
     /// @param replay True if the acknowledgement came from a duplicate delivery of the callback.
-    event Settled(uint256 indexed jobId, uint256 indexed dispatchId, uint8 outcome, uint32 roundTripBlocks, bool replay);
+    /// @param destinationChainId Chain the callback ran on.
+    /// @param destinationTxHash The callback transaction there, when Reactive supplied its hash. Together
+    ///        with `Dispatched.originTxHash` this ties origin event, reaction and callback together.
+    /// @param destinationGasUsed Gas the runner spent on the check and the perform.
+    event Settled(
+        uint256 indexed jobId,
+        uint256 indexed dispatchId,
+        uint8 outcome,
+        uint32 roundTripBlocks,
+        bool replay,
+        uint256 destinationChainId,
+        uint256 destinationTxHash,
+        uint256 destinationGasUsed
+    );
     /// @notice No acknowledgement ever arrived and the hub stopped retrying.
     event DispatchAbandoned(uint256 indexed jobId, uint256 indexed dispatchId, uint8 attempts);
 
@@ -552,8 +565,18 @@ contract ValtrexHub is AbstractReactive {
                 // forge-lint: disable-next-line(unsafe-typecast)
                 j.stats.totalRoundTripBlocks += uint64(roundTrip);
             }
-            // forge-lint: disable-next-line(unsafe-typecast)
-            emit Settled(jobId, dispatchId, uint8(outcome), uint32(roundTrip), replay);
+            emit Settled(
+                jobId,
+                dispatchId,
+                // forge-lint: disable-next-line(unsafe-typecast)
+                uint8(outcome),
+                // forge-lint: disable-next-line(unsafe-typecast)
+                uint32(roundTrip),
+                replay,
+                log.chainId,
+                log.txHash,
+                log.data.length >= 96 ? uint256(bytes32(log.data[64:96])) : 0
+            );
 
             if (j.dirty) {
                 j.dirty = false;
