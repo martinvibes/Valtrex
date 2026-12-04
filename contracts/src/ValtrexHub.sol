@@ -192,6 +192,10 @@ contract ValtrexHub is AbstractReactive {
         uint256 destinationTxHash,
         uint256 destinationGasUsed
     );
+    /// @notice A log-trigger job was not shown a log because its data is longer than MAX_LOG_DATA_BYTES.
+    event LogTooLarge(uint256 indexed jobId, uint256 originChainId, uint256 originTxHash);
+    /// @notice A reaction had too little gas left to wake every job watching this event.
+    event WakeCutShort(uint256 originChainId, uint256 originTxHash);
     /// @notice No acknowledgement ever arrived and the hub stopped retrying.
     event DispatchAbandoned(uint256 indexed jobId, uint256 indexed dispatchId, uint8 attempts);
 
@@ -234,6 +238,8 @@ contract ValtrexHub is AbstractReactive {
     uint256 public constant MAX_CHECK_DATA_BYTES = 256;
     /// @notice A log-trigger dispatch keeps its log for retries only if the log's data is at most this long.
     uint256 public constant MAX_KEPT_LOG_DATA_BYTES = 128;
+    /// @notice A log-trigger job is not shown a log whose data is longer than this.
+    uint256 public constant MAX_LOG_DATA_BYTES = 2048;
     uint32 public constant DEFAULT_CALLBACK_GAS = 1_000_000;
     /// @dev A job's first callback also deploys its forwarder, and Reactive's callback proxy keeps
     ///      part of the limit for itself. Below this a first run could not finish.
@@ -257,6 +263,11 @@ contract ValtrexHub is AbstractReactive {
     ///      dispatch or retry takes, plus what the billing pass needs afterwards.
     uint256 private constant TICK_ITEM_GAS = 150_000;
     uint256 private constant TICK_TAIL_GAS = 110_000;
+    /// @dev A wake starts on another job only with enough gas left for that job's dispatch and for the
+    ///      billing pass afterwards. A log-trigger dispatch may store its log, which is what costs most.
+    uint256 private constant WAKE_ITEM_GAS = 125_000;
+    uint256 private constant WAKE_LOG_ITEM_GAS = 460_000;
+    uint256 private constant WAKE_TAIL_GAS = 60_000;
     /// @dev Switching a job off inside a reaction is skipped (and tried again next time) below this.
     uint256 private constant STOP_GAS_RESERVE = 160_000;
 
@@ -552,6 +563,13 @@ contract ValtrexHub is AbstractReactive {
 
                 Job storage j = _jobs[jobId];
                 uint256 gasBefore = gasleft();
+                // A source's capacity is sized so that this never happens with the gas Reactive gives a
+                // reaction. If it happens anyway, stopping here still bills the jobs already woken;
+                // running out of gas would undo their dispatches and be charged for regardless.
+                if (gasBefore < (j.perLog ? WAKE_LOG_ITEM_GAS : WAKE_ITEM_GAS) + WAKE_TAIL_GAS) {
+                    emit WakeCutShort(log.chainId, log.txHash);
+                    return;
+                }
                 if (j.balance >= floor) {
                     if (j.perLog) {
                         _dispatchLog(jobId, j, log);
@@ -721,6 +739,12 @@ contract ValtrexHub is AbstractReactive {
 
     /// @dev A log-trigger check: "look at this log". Once per log, however often Reactive hands it over.
     function _dispatchLog(uint256 jobId, Job storage j, LogRecord calldata log) private {
+        // The log is copied into the callback, so its size is gas. One too large to carry is skipped,
+        // loudly: letting it run react() out of gas would cost every job on the source its wake.
+        if (log.data.length > MAX_LOG_DATA_BYTES) {
+            emit LogTooLarge(jobId, log.chainId, log.txHash);
+            return;
+        }
         if (j.inflight == type(uint16).max) return;
         bytes32 seenKey = keccak256(
             abi.encode(log.chainId, log.contractAddress, log.blockNumber, log.txHash, log.logIndex, jobId)

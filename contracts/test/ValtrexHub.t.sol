@@ -1354,6 +1354,124 @@ contract ValtrexHubTest is ReactiveTest {
         assertTrue(hub.getDispatch(1).retryable, "a log this size must be kept for retries");
     }
 
+    function _blobLog(address emitter, uint256 dataLength) internal pure returns (IReactive.LogRecord memory log) {
+        log.chainId = BASE;
+        log.contractAddress = emitter;
+        log.topic0 = uint256(Shouter.Blob.selector);
+        log.topic1 = 0x7a6;
+        log.data = new bytes(dataLength);
+        log.blockNumber = 777;
+        log.opCode = 2;
+        log.blockHash = 0xb10c;
+        log.txHash = 0x7a;
+        log.logIndex = 3;
+    }
+
+    /// @dev A custom-logic job (id 1) and a log-trigger job (id 2) watching the same event of one contract.
+    function _checkJobAndLogJobOn(address emitter) internal {
+        ValtrexHub.JobParams memory p = _job(
+            address(monitor), ValtrexHub.Trigger(BASE, emitter, uint256(Shouter.Blob.selector), IGNORE, IGNORE, IGNORE)
+        );
+        p.checkData = new bytes(256);
+        hub.registerJob{ value: 1 ether }(p);
+        p.perLog = true;
+        hub.registerJob{ value: 1 ether }(p);
+    }
+
+    /// A log-trigger job is handed the whole log, and the hub has to copy it into the callback. With no
+    /// limit, one large log made react() run out of gas, which also cost the other job on that source
+    /// its wake.
+    function test_logTooLargeToForwardIsSkippedAndTheOtherJobOnItsSourceStillRuns() public {
+        vm.txGasPrice(100 gwei);
+        vm.fee(100 gwei);
+        Shouter shouter = new Shouter();
+        _checkJobAndLogJobOn(address(shouter));
+
+        vm.expectEmit(address(hub));
+        emit ValtrexHub.LogTooLarge(2, BASE, 0x7a);
+        assertTrue(_reactCold(_blobLog(address(shouter), 48 * 1024)), "react() ran out of gas");
+
+        assertEq(hub.getStats(1).dispatched, 1, "the custom-logic job lost its wake");
+        assertEq(hub.getStats(2).dispatched, 0);
+        assertEq(hub.openDispatchCount(), 1);
+    }
+
+    function test_largestLogTheHubForwardsFitsInOneReactionWithAnotherJobOnItsSource() public {
+        vm.txGasPrice(100 gwei);
+        vm.fee(100 gwei);
+        hub.setCallbackGasPrice(BASE, 1 gwei);
+        Shouter shouter = new Shouter();
+        _checkJobAndLogJobOn(address(shouter));
+        uint256 largest = hub.MAX_LOG_DATA_BYTES();
+
+        uint256 snapshot = vm.snapshotState();
+        assertTrue(_reactCold(_blobLog(address(shouter), largest + 1)), "react() ran out of gas");
+        assertEq(hub.getStats(2).dispatched, 0, "one byte over the limit was forwarded");
+        vm.revertToState(snapshot);
+
+        assertTrue(_reactCold(_blobLog(address(shouter), largest)), "react() ran out of gas");
+        assertEq(hub.getStats(1).dispatched, 1);
+        assertEq(hub.getStats(2).dispatched, 1);
+    }
+
+    /// @dev react() with every amount of gas from 300,000 to 800,000: it must never revert.
+    /// @return fewest The smallest number of dispatches any of those reactions managed.
+    function _wakeWithEveryAmountOfGas(IReactive.LogRecord memory log) internal returns (uint256 fewest) {
+        uint256 snapshot = vm.snapshotState();
+        fewest = type(uint256).max;
+        for (uint256 gas_ = 300_000; gas_ <= 800_000; gas_ += 2_500) {
+            vm.cool(address(hub));
+            vm.cool(OmniConstants.SYSTEM_ADDR);
+            vm.prank(OmniConstants.SYSTEM_ADDR);
+            (bool ok,) = address(hub).call{ gas: gas_ }(abi.encodeCall(hub.react, (log)));
+            assertTrue(ok, "react() ran out of gas");
+            if (hub.dispatchCount() < fewest) fewest = hub.dispatchCount();
+            vm.revertToState(snapshot);
+        }
+    }
+
+    /// Reactive hands react() a fixed amount of gas, and the capacity of a source is sized for it. Should
+    /// that amount ever be smaller, a wake is cut short and billed; it must not revert and lose everything.
+    function test_wakeGivenTooLittleGasIsCutShortInsteadOfRunningOut() public {
+        vm.txGasPrice(100 gwei);
+        vm.fee(100 gwei);
+        hub.setCallbackGasPrice(BASE, 1 gwei);
+        // Five jobs at exactly the minimum, each costly to switch off, all woken by one log.
+        for (uint256 i = 0; i < 5; ++i) {
+            ValtrexHub.JobParams memory p = _fourTriggerJob(i + 1, 7);
+            p.triggers[0] = _transfersFrom(alice);
+            p.checkData = new bytes(256);
+            hub.registerJob{ value: 0.1 ether }(p);
+        }
+
+        uint256 fewest = _wakeWithEveryAmountOfGas(_transferLog(alice));
+
+        assertGt(fewest, 0, "even the smallest amount tried should have woken something");
+        assertLt(fewest, 5, "the scan never reached the case it is here for");
+    }
+
+    function test_wakeOfALogJobGivenTooLittleGasIsCutShortInsteadOfRunningOut() public {
+        vm.txGasPrice(100 gwei);
+        vm.fee(100 gwei);
+        hub.setCallbackGasPrice(BASE, 1 gwei);
+        ValtrexHub.JobParams memory p = _fourTriggerJob(1, 0);
+        p.triggers[0] = ValtrexHub.Trigger(BASE, address(token), TRANSFER, IGNORE, IGNORE, IGNORE);
+        p.checkData = new bytes(256);
+        p.perLog = true;
+        hub.registerJob{ value: 0.1 ether }(p);
+        p = _fourTriggerJob(2, 7);
+        p.triggers[0] = _transfersFrom(alice);
+        p.checkData = new bytes(256);
+        hub.registerJob{ value: 0.1 ether }(p);
+
+        IReactive.LogRecord memory log = _transferLog(alice);
+        log.data = new bytes(128); // small enough to be stored for retries, which is the expensive case
+        log.opCode = 4;
+        log.topic3 = 0x1234;
+
+        assertLt(_wakeWithEveryAmountOfGas(log), 2, "the scan never reached the case it is here for");
+    }
+
     function test_busyTimerTicksStayInsideTheGasCeilingAndCarryWorkOver() public {
         vm.txGasPrice(100 gwei);
         vm.fee(100 gwei);
