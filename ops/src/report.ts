@@ -2,9 +2,11 @@
 //
 //   npm run report
 
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { formatEther, type Hex } from "viem";
-import { destination, lasna, loadState, txUrl } from "./env.js";
+import { formatEther, type Chain, type Hex } from "viem";
+import { addressUrl, destination, lasna, loadState, ROOT, txUrl } from "./env.js";
 import { percentile, readEvidence, summarize, writeEvidence, type BaselineFile, type LoopsFile, type ScenarioRecord } from "./loop.js";
 
 const link = (chainId: number, hash: Hex | undefined) => {
@@ -206,7 +208,68 @@ export function writeReport(): string {
     );
   }
   md.push("");
-  return writeEvidence("LOOPS.md", md.join("\n"));
+  const written = writeEvidence("LOOPS.md", md.join("\n"));
+
+  // ------------------------------------------- the section at the top of the README
+  if (file.deployment === "testnet") {
+    const d = state.destinations[String(file.originChainId)] ?? {};
+    const addr = (chain: Chain, a: string | undefined) => (a ? `[\`${a}\`](${addressUrl(chain, a)})` : "–");
+    const example = [...done].reverse()[0];
+    const r: string[] = [];
+    r.push(`## Deployed and measured`);
+    r.push("");
+    r.push(`| Contract | Chain | Address |`);
+    r.push(`|---|---|---|`);
+    r.push(`| \`ValtrexHub\`, the reactive contract | ${lasna.name} (${lasna.id}) | ${addr(lasna, file.hub)} |`);
+    r.push(`| \`ValtrexRunner\`, the callback contract | ${dest.chain.name} (${dest.chain.id}) | ${addr(dest.chain, file.runner)} |`);
+    r.push(`| Chainlink \`ERC20BalanceMonitor\`, unmodified (job ${file.jobId}) | ${dest.chain.name} | ${addr(dest.chain, file.monitor)} |`);
+    if (d.counter) r.push(`| Chainlink \`UpkeepCounter\`, unmodified (timer job) | ${dest.chain.name} | ${addr(dest.chain, d.counter.address)} |`);
+    if (d.logCounter) r.push(`| Chainlink \`LogUpkeepCounter\`, unmodified (log-trigger job) | ${dest.chain.name} | ${addr(dest.chain, d.logCounter.address)} |`);
+    r.push("");
+    if (example) {
+      const t = example.trace!;
+      r.push(`**One full loop** (number ${example.n} of ${loops.length}; [every loop is listed here](evidence/testnet/LOOPS.md)):`);
+      r.push("");
+      r.push(`| Step | Chain | Transaction |`);
+      r.push(`|---|---|---|`);
+      r.push(`| 1. Origin event: a WETH transfer leaves the watched wallet below its minimum | ${dest.chain.name} | ${link(example.origin.chainId, example.origin.txHash)} |`);
+      r.push(`| 2. Reactive transaction: the hub reacts and requests the callback | ${lasna.name} | ${link(lasna.id, t.attempts[0]!.txHash)} |`);
+      r.push(`| 3. Callback: the runner checks the Chainlink monitor and performs the top-up | ${dest.chain.name} | ${link(example.origin.chainId, t.callback!.txHash)} |`);
+      r.push(`| 4. Reactive transaction: the acknowledgement arrives and the hub settles | ${lasna.name} | ${link(lasna.id, t.settled!.txHash)} |`);
+      r.push("");
+    }
+    if (summary.latency) {
+      const l = summary.latency;
+      r.push(
+        `**${done.length} of ${loops.length} recorded loops ran end to end**${retries === 0 ? ", none needing a retry" : `, with ${retries} retried attempt(s)`}. ` +
+          `From the block containing the event to the block in which the upkeep was performed, both on ${dest.chain.name}:`,
+      );
+      r.push("");
+      r.push(`| | loops | median | p95 | slowest |`);
+      r.push(`|---|---|---|---|---|`);
+      r.push(`| Valtrex on Reactive | ${l.eventToPerformedSec.n} | **${l.eventToPerformedSec.median} s** | ${l.eventToPerformedSec.p95} s | ${l.eventToPerformedSec.max} s |`);
+      if (summary.baseline) {
+        const b = summary.baseline.eventToPerformedSec;
+        r.push(`| The same upkeep, kept by a bot polling every ${summary.baseline.periodSec} s | ${b.n} | **${b.median} s** | ${b.p95} s | ${b.max} s |`);
+      }
+      r.push("");
+    }
+    if (summary.cost) {
+      r.push(
+        `A loop costs the job ${plain(summary.cost.jobChargedReact)} lREACT (the hub pays Reactive ${plain(summary.cost.hubSpentReact)} of that for its two reactions) and costs the runner ${plain(summary.cost.callbackFeeEth)} ETH for the callback. ` +
+          `Method, percentiles, the baseline and the other scenarios are in [evidence/testnet/LOOPS.md](evidence/testnet/LOOPS.md).`,
+      );
+    }
+    const readme = resolve(ROOT, "README.md");
+    if (existsSync(readme)) {
+      const text = readFileSync(readme, "utf8");
+      const [start, end] = ["<!-- evidence:start -->", "<!-- evidence:end -->"];
+      const a = text.indexOf(start);
+      const b = text.indexOf(end);
+      if (a >= 0 && b > a) writeFileSync(readme, `${text.slice(0, a)}${start}\n${r.join("\n").trimEnd()}\n${text.slice(b)}`);
+    }
+  }
+  return written;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

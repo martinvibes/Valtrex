@@ -11,6 +11,7 @@
     "baseline": "tsx src/baseline.ts",
     "report": "tsx src/report.ts",
     "relay": "tsx src/relay.ts",
+    "verify": "tsx src/verify.ts",
     "abi": "tsx src/export-abi.ts",
     "typecheck": "tsc --noEmit"
   },

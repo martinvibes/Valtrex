@@ -11,8 +11,9 @@ export const CONSOLE = `${base}console/`;
 
 const short = (s: string, head = 8, tail = 6) => `${s.slice(0, head)}…${s.slice(-tail)}`;
 
-export function Tx({ chainId, hash, children }: { chainId: number; hash?: string | null; children?: ReactNode }) {
-  if (!hash) return <span className="fine">–</span>;
+/** A transaction link. In running text pass `inline`, so that a missing hash leaves no stray dash. */
+export function Tx({ chainId, hash, children, inline }: { chainId: number; hash?: string | null; children?: ReactNode; inline?: boolean }) {
+  if (!hash) return inline ? null : <span className="fine">–</span>;
   return (
     <a className="hash" href={txUrl(chainId, hash)} target="_blank" rel="noreferrer" title={`${hash} on ${chainName(chainId)}`}>
       {children ?? short(hash)}

@@ -665,7 +665,7 @@ form.register {
   display: block;
   margin-bottom: 18px;
 }
-.field > span,
+.field > span:first-child,
 fieldset legend {
   display: block;
   font-size: 15px;
@@ -763,6 +763,7 @@ fieldset {
   overflow-wrap: anywhere;
 }
 .message {
+  display: block;
   margin-top: 12px;
   font-size: 14.5px;
   padding-left: 10px;

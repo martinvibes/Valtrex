@@ -28,6 +28,11 @@ interface ILogUpkeepCounter {
     function setSpread(uint256 testRange) external;
 }
 
+/// test/helpers/SimulationOnlyCheck.sol: ours, but built on Chainlink's AutomationCompatible base.
+interface ISimulationOnlyCheck {
+    function performed() external view returns (uint256);
+}
+
 library Vendored {
     Vm private constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
@@ -48,5 +53,9 @@ library Vendored {
 
     function logUpkeepCounter(uint256 testRange) internal returns (ILogUpkeepCounter) {
         return ILogUpkeepCounter(vm.deployCode("out/LogUpkeepCounter.sol/LogUpkeepCounter.json", abi.encode(testRange)));
+    }
+
+    function simulationOnlyCheck() internal returns (ISimulationOnlyCheck) {
+        return ISimulationOnlyCheck(vm.deployCode("out/SimulationOnlyCheck.sol/SimulationOnlyCheck.json"));
     }
 }

@@ -9,7 +9,13 @@ import { AbstractCallback } from "@reactive/src/base/AbstractCallback.sol";
 import { ValtrexRunner } from "../src/ValtrexRunner.sol";
 import { UpkeepForwarder } from "../src/UpkeepForwarder.sol";
 import { Log } from "../src/interfaces/AutomationTypes.sol";
-import { Vendored, IERC20BalanceMonitor, IUpkeepCounter, ILogUpkeepCounter } from "./helpers/Vendored.sol";
+import {
+    Vendored,
+    IERC20BalanceMonitor,
+    IUpkeepCounter,
+    ILogUpkeepCounter,
+    ISimulationOnlyCheck
+} from "./helpers/Vendored.sol";
 import { TestToken } from "./helpers/TestToken.sol";
 import {
     RevertingCheck,
@@ -152,6 +158,17 @@ contract ValtrexRunnerTest is Test {
         Ack memory ack = _deliver(1, 100, address(target));
 
         assertEq(ack.outcome, CHECK_FAILED);
+    }
+
+    /// Chainlink's `cannotExecute` guard only lets a check run in an off-chain simulation. Valtrex runs
+    /// checks on-chain, so such an upkeep cannot be served: the failure is reported, nothing is performed.
+    function test_checkGuardedByChainlinksCannotExecuteIsReportedAsFailed() public {
+        ISimulationOnlyCheck upkeep = Vendored.simulationOnlyCheck();
+
+        Ack memory ack = _deliver(1, 1, address(upkeep));
+
+        assertEq(ack.outcome, CHECK_FAILED);
+        assertEq(upkeep.performed(), 0);
     }
 
     function test_performThatRevertsIsReportedNotPropagated() public {

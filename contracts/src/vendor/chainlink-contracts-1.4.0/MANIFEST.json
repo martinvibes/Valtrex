@@ -4,6 +4,8 @@
   "tarballSha256": "ce1c6b2fea3f4fa07d1a23d53f0b9582c2adb99226d9201a33ee49e93810ddd3",
   "note": "Copied byte-for-byte from the published npm package. Regenerate or verify with tools/vendor-chainlink.mjs.",
   "files": {
+    "src/v0.8/automation/AutomationBase.sol": "d7725005d1301f123615aa68755bf873b96657dd4642a258bce55aed18fcf383",
+    "src/v0.8/automation/AutomationCompatible.sol": "fa9e756e0059d070037adf1eb5c7301f990e6db8a6cb43a83ab648897358feaf",
     "src/v0.8/automation/interfaces/AutomationCompatibleInterface.sol": "0d3e0de0647e8c4b9bb8d54d44fe11ed026642dc6f6729aa635912682b0d077d",
     "src/v0.8/automation/interfaces/ILogAutomation.sol": "5311ad4639e9b053f6cacd53943c436ca1f3bd66b255e1b988ab2802fbd60d6c",
     "src/v0.8/automation/interfaces/KeeperCompatibleInterface.sol": "4e524cf918c082e0def08a2dd8548e9b8fc3803b1dd50cf24094b9ddbe165f28",

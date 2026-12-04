@@ -67,7 +67,7 @@ function Landing() {
                 <span className="where">{destName}, your contract's chain</span>
                 <h3>Something your upkeep cares about happens.</h3>
                 <p>
-                  Here, a WETH transfer leaves a watched wallet below the minimum that Chainlink's balance monitor guards. <Tx chainId={DEST_CHAIN_ID} hash={example?.origin.txHash} />
+                  Here, a WETH transfer leaves a watched wallet below the minimum that Chainlink's balance monitor guards. <Tx chainId={DEST_CHAIN_ID} hash={example?.origin.txHash} inline />
                 </p>
               </li>
               <li>
@@ -75,7 +75,7 @@ function Landing() {
                 <h3>The hub is handed the log and asks for a callback.</h3>
                 <p>
                   Nothing was polling for it. Reactive delivers the log to the hub, which finds the jobs that watch it and requests one callback.{" "}
-                  <Tx chainId={LASNA_ID} hash={example?.trace?.attempts[0]?.txHash} />
+                  <Tx chainId={LASNA_ID} hash={example?.trace?.attempts[0]?.txHash} inline />
                 </p>
               </li>
               <li>
@@ -83,7 +83,7 @@ function Landing() {
                 <h3>The runner checks, then performs.</h3>
                 <p>
                   It runs your <code>checkUpkeep</code> inside a call that is always rolled back and, because the answer is yes, calls <code>performUpkeep</code> through a forwarder
-                  that belongs to your job alone. <Tx chainId={DEST_CHAIN_ID} hash={example?.trace?.callback?.txHash} />
+                  that belongs to your job alone. <Tx chainId={DEST_CHAIN_ID} hash={example?.trace?.callback?.txHash} inline />
                 </p>
               </li>
               <li>
@@ -91,7 +91,7 @@ function Landing() {
                 <h3>The acknowledgement comes back and the hub settles.</h3>
                 <p>
                   It records the outcome, bills the job for the gas that was used, and stops listening to its timer. Had no acknowledgement come, it would have sent the callback
-                  again. <Tx chainId={LASNA_ID} hash={example?.trace?.settled?.txHash} />
+                  again. <Tx chainId={LASNA_ID} hash={example?.trace?.settled?.txHash} inline />
                 </p>
               </li>
             </ol>

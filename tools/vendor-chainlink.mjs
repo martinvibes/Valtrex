@@ -26,6 +26,7 @@ const ROOTS = [
   "src/v0.8/automation/upkeeps/EthBalanceMonitor.sol",
   "src/v0.8/automation/testhelpers/UpkeepCounter.sol",
   "src/v0.8/automation/testhelpers/LogUpkeepCounter.sol",
+  "src/v0.8/automation/AutomationCompatible.sol",
   "src/v0.8/automation/interfaces/AutomationCompatibleInterface.sol",
   "src/v0.8/automation/interfaces/ILogAutomation.sol",
 ];

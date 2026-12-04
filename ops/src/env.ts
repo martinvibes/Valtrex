@@ -165,6 +165,10 @@ export function txUrl(chain: Chain, hash: Hex) {
   return `${chain.blockExplorers?.default.url}/tx/${hash}`;
 }
 
+export function addressUrl(chain: Chain, address: string) {
+  return `${chain.blockExplorers?.default.url}/address/${address}`;
+}
+
 /** Waits for a transaction and fails loudly if it reverted. */
 export async function mined(chain: Chain, hash: Hex, label: string) {
   const receipt = await reader(chain).waitForTransactionReceipt({ hash, timeout: 180_000, pollingInterval: 1_000 });

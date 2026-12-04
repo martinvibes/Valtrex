@@ -199,6 +199,7 @@ function JobRow({ job, me, min, onDone }: { job: Job; me: Address | null; min: b
                 {job.status === "cancelled" ? "Collect the rest" : "Cancel and refund"}
               </button>
             )}
+            {job.status === "cancelled" && job.balance === 0n && !note && <span className="fine">Yours. Cancelled and refunded.</span>}
             {busy && <span className="fine">{busy}: confirm in your wallet…</span>}
             {note && <span className={`fine${note.bad ? " message error" : ""}`}>{note.text}</span>}
           </div>
