@@ -584,6 +584,17 @@ contract ValtrexHubTest is ReactiveTest {
         hub.registerJob{ value: 1 ether }(_job(address(monitor), self));
     }
 
+    /// The hub hears a runner through the filter (chain, runner, acknowledgement topic). A job holding
+    /// that same filter could unsubscribe the hub from it just by pausing, so the topic is refused
+    /// from every contract, including a runner the owner has not registered yet.
+    function test_registrationRejectsTheAcknowledgementTopicFromAnyContract() public {
+        address runnerNotRegisteredYet = makeAddr("unichainRunner");
+        ValtrexHub.Trigger memory ack =
+            ValtrexHub.Trigger(UNICHAIN, runnerNotRegisteredYet, ACK, IGNORE, IGNORE, IGNORE);
+        vm.expectRevert(abi.encodeWithSelector(ValtrexHub.InvalidTrigger.selector, 0));
+        hub.registerJob{ value: 1 ether }(_job(address(monitor), ack));
+    }
+
     function test_registrationRejectsMoreThanFourTriggers() public {
         ValtrexHub.JobParams memory p;
         p.chainId = BASE;
@@ -1386,6 +1397,75 @@ contract ValtrexHubTest is ReactiveTest {
 
         assertEq(hub.getJob(jobId).balance, 1 ether, "a job must not pay for a reaction it had no part in");
         assertLt(hub.treasury(), 1 ether);
+    }
+
+    // ====================================================== destination gas
+
+    /// The runner pays Reactive's callback proxy for every callback out of one shared balance. Unless a
+    /// job is charged for the gas it reserves there, one job could spend the budget of all the others.
+    function test_everyCallbackRequestChargesTheJobForItsDestinationGas() public {
+        hub.setCallbackGasPrice(BASE, 2 gwei);
+        ValtrexHub.JobParams memory p = _job(address(monitor), _transfersFrom(alice));
+        p.gasLimit = 500_000;
+        uint256 jobId = hub.registerJob{ value: 1 ether }(p);
+        uint256 fee = 500_000 * 2 gwei;
+        assertEq(hub.treasury(), 0);
+
+        vm.etch(address(runner), ""); // the destination is unreachable, so the first request goes unanswered
+        _spend(alice, 9 ether);
+        _cycle();
+        assertEq(hub.getJob(jobId).balance, 1 ether - fee, "the first request was not charged");
+        assertEq(hub.treasury(), fee, "what the job paid must be the operator's to cover the runner with");
+
+        vm.roll(block.number + 20);
+        _tick(); // the retry is a second callback, paid for like the first
+        assertEq(hub.getDispatch(1).attempts, 2);
+        assertEq(hub.getJob(jobId).balance, 1 ether - 2 * fee, "the retry was not charged");
+        assertEq(hub.totalJobBalances(), 1 ether - 2 * fee);
+    }
+
+    function test_ownerPokesPayForDestinationGasLikeAnyOtherCheck() public {
+        hub.setCallbackGasPrice(BASE, 100 gwei);
+        ValtrexHub.JobParams memory p = _job(address(monitor), _transfersFrom(alice));
+        p.gasLimit = 3_000_000; // the most a job may reserve: 0.3 REACT a callback at this price
+        vm.prank(bob);
+        uint256 jobId = hub.registerJob{ value: 0.5 ether }(p);
+
+        vm.prank(bob);
+        hub.poke(jobId);
+        assertEq(hub.getJob(jobId).balance, 0.2 ether);
+        _cycle();
+        _cycle();
+
+        // The second poke costs more than the job has left. It is charged what it has, never more.
+        vm.prank(bob);
+        hub.poke(jobId);
+        assertEq(hub.getJob(jobId).balance, 0);
+        assertEq(hub.totalJobBalances(), 0);
+        assertEq(hub.treasury(), 0.5 ether);
+        _cycle();
+        _cycle();
+
+        // With nothing left the job has been switched off, and there is no third poke.
+        assertFalse(hub.getJob(jobId).active);
+        vm.prank(bob);
+        vm.expectRevert(ValtrexHub.JobNotActive.selector);
+        hub.poke(jobId);
+    }
+
+    function test_destinationGasPriceIsTheOwnersToSetAndIsCapped() public {
+        vm.prank(alice);
+        vm.expectRevert(ValtrexHub.NotOwner.selector);
+        hub.setCallbackGasPrice(BASE, 1 gwei);
+
+        uint256 cap = hub.MAX_CALLBACK_GAS_PRICE();
+        vm.expectRevert(ValtrexHub.InvalidLimits.selector);
+        hub.setCallbackGasPrice(BASE, cap + 1);
+
+        vm.expectEmit(address(hub));
+        emit ValtrexHub.CallbackGasPriceSet(BASE, cap);
+        hub.setCallbackGasPrice(BASE, cap);
+        assertEq(hub.callbackGasPrice(BASE), cap);
     }
 }
 

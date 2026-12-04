@@ -148,6 +148,7 @@ contract ValtrexHub is AbstractReactive {
 
     event RunnerSet(uint256 indexed chainId, address runner);
     event LimitsSet(uint32 retryAfterBlocks, uint8 maxAttempts, uint128 minJobBalance, uint16 premiumPerMille);
+    event CallbackGasPriceSet(uint256 indexed chainId, uint256 price);
     event TreasuryWithdrawn(address indexed to, uint256 amount);
 
     event JobRegistered(
@@ -236,6 +237,8 @@ contract ValtrexHub is AbstractReactive {
     uint32 public constant DEFAULT_CALLBACK_GAS = 1_000_000;
     uint32 public constant MIN_CALLBACK_GAS = 200_000;
     uint32 public constant MAX_CALLBACK_GAS = 3_000_000;
+    /// @notice The most the owner may charge for a unit of destination gas, in REACT wei.
+    uint256 public constant MAX_CALLBACK_GAS_PRICE = 100 gwei;
 
     /// @dev Reactive's cron events come from this address on the reactive chain itself.
     address private constant CRON_EMITTER = 0x0000000000000000000000000000000000fffFfF;
@@ -265,6 +268,9 @@ contract ValtrexHub is AbstractReactive {
 
     /// @notice The ValtrexRunner on each destination chain. Set once per chain, never replaced.
     mapping(uint256 chainId => address) public runnerOf;
+    /// @notice What a job pays, in REACT wei, for each unit of gas its callback reserves on a chain.
+    ///         Charged on every request, retries and manual checks included; unused gas is not refunded.
+    mapping(uint256 chainId => uint256) public callbackGasPrice;
 
     // One slot.
     /// @notice Timer ticks handled so far.
@@ -350,6 +356,17 @@ contract ValtrexHub is AbstractReactive {
         emit LimitsSet(retryAfterBlocks_, maxAttempts_, minJobBalance_, premiumPerMille_);
     }
 
+    /// @notice Sets what jobs pay for destination gas on one chain.
+    /// @dev The runner pays Reactive's callback proxy for every callback from a single balance on its
+    ///      chain. This charge is what the operator refills it from, and what stops one job from
+    ///      spending that balance for everybody. Keep `minJobBalance` above the largest fee
+    ///      (`MAX_CALLBACK_GAS * price`), so a job that may be dispatched can always pay for it.
+    function setCallbackGasPrice(uint256 chainId, uint256 price) external onlyOwner {
+        if (price > MAX_CALLBACK_GAS_PRICE) revert InvalidLimits();
+        callbackGasPrice[chainId] = price;
+        emit CallbackGasPriceSet(chainId, price);
+    }
+
     /// @notice Withdraws REACT that belongs to no job. Job balances cannot be reached from here.
     function withdrawTreasury(address payable to, uint256 amount) external onlyOwner {
         if (amount > treasury()) revert InsufficientFunding();
@@ -396,9 +413,11 @@ contract ValtrexHub is AbstractReactive {
             Trigger calldata t = p.triggers[i];
             if (
                 t.chainId == 0 || t.emitter == address(0) || t.topic0 == REACTIVE_IGNORE
-                // The hub's own control signals must never double as a job's wake-up.
-                || t.emitter == address(this) || t.emitter == CRON_EMITTER || t.emitter == address(SYSTEM)
-                    || t.emitter == runnerOf[t.chainId]
+                // The hub's own control signals must never double as a job's wake-up. The acknowledgement
+                // topic is refused from every contract: a job holding (chain, runner, topic) before that
+                // runner is registered could later unsubscribe the hub from its acknowledgements.
+                || t.topic0 == ACK_TOPIC || t.emitter == address(this) || t.emitter == CRON_EMITTER
+                    || t.emitter == address(SYSTEM) || t.emitter == runnerOf[t.chainId]
             ) revert InvalidTrigger(i);
             stored.push(t);
         }
@@ -753,6 +772,17 @@ contract ValtrexHub is AbstractReactive {
 
     function _request(uint256 jobId, Job storage j, uint256 dispatchId, bytes memory trigger) private {
         uint256 chainId = j.chainId;
+        // Destination gas is paid for up front, at the job's gas limit. What leaves the job's balance
+        // stays in the contract as treasury, which is what the operator keeps the runner funded from.
+        uint256 fee = j.gasLimit * callbackGasPrice[chainId];
+        if (fee != 0) {
+            uint256 balance = j.balance;
+            if (fee > balance) fee = balance;
+            // forge-lint: disable-next-line(unsafe-typecast) -- at most the job's own uint128 balance.
+            uint128 charged = uint128(fee);
+            j.balance -= charged;
+            _jobBalances -= charged;
+        }
         SYSTEM.requestCallbackV_1_0(
             ISystemContract.CallbackConfiguration_V_1_0({
                 chainId: chainId,
