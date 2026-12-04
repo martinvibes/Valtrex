@@ -1215,6 +1215,75 @@ contract ValtrexHubTest is ReactiveTest {
         assertEq(IPayable(payable(OmniConstants.SYSTEM_ADDR)).debt(address(hub)), 0);
     }
 
+    /// @dev The costliest kind of job to switch off: four subscriptions of its own and a timer entry.
+    function _fourTriggerJob(uint256 salt, uint32 heartbeat) internal view returns (ValtrexHub.JobParams memory p) {
+        p.chainId = BASE;
+        p.target = address(monitor);
+        p.heartbeat = heartbeat;
+        p.triggers = new ValtrexHub.Trigger[](4);
+        for (uint256 i = 0; i < 4; ++i) {
+            p.triggers[i] =
+                ValtrexHub.Trigger(BASE, address(uint160(0xE0000 + salt * 16 + i)), TRANSFER, IGNORE, IGNORE, IGNORE);
+        }
+    }
+
+    /// Switching a job off inside a reaction unsubscribes its filters, which costs gas like anything
+    /// else. Nobody used to be charged for it, so with no treasury to absorb it the hub ended up holding
+    /// less than it owed and the job's owner could not withdraw.
+    function test_switchingAJobOffIsPaidForByThatJob() public {
+        vm.txGasPrice(100 gwei);
+        vm.fee(100 gwei);
+        assertEq(address(hub).balance, 0, "a fresh hub with no treasury");
+        vm.prank(bob);
+        uint256 jobId = hub.registerJob{ value: 0.1 ether }(_fourTriggerJob(1, 5));
+
+        // One timer tick, sent the way Reactive's node sends it and charged by the real system contract.
+        vm.roll((block.number / 10 + 1) * 10);
+        IReactive.LogRecord memory tick;
+        tick.chainId = LASNA;
+        tick.contractAddress = OmniConstants.LEGACY_PROXY_ADDR;
+        tick.topic0 = CRON10;
+        tick.topic1 = block.number;
+        tick.opCode = 2;
+        vm.cool(address(hub));
+        vm.cool(OmniConstants.SYSTEM_ADDR);
+        vm.prank(OmniConstants.INJ_ADDR, OmniConstants.INJ_ADDR);
+        SystemContract(payable(OmniConstants.SYSTEM_ADDR)).trigger{ gas: 870_000 }(IReactive(payable(address(hub))), tick);
+
+        assertEq(hub.ticks(), 1);
+        assertFalse(hub.getJob(jobId).active, "the tick's bill took the job under its floor");
+        assertEq(IPayable(payable(OmniConstants.SYSTEM_ADDR)).debt(address(hub)), 0);
+        assertGe(address(hub).balance, hub.totalJobBalances(), "the hub owes the job more than it holds");
+
+        uint256 left = hub.getJob(jobId).balance;
+        uint256 before = bob.balance;
+        vm.prank(bob);
+        hub.cancelJob(jobId);
+        assertEq(bob.balance - before, left);
+    }
+
+    /// If the hub is ever short all the same, a refund pays what is there and the rest stays owed.
+    function test_refundPaysWhatTheHubHoldsAndLeavesTheRestClaimable() public {
+        vm.prank(bob);
+        uint256 jobId = hub.registerJob{ value: 1 ether }(_job(address(monitor), _transfersFrom(bob)));
+        vm.deal(address(hub), 0.4 ether); // stands in for Reactive having charged more than the jobs were billed
+
+        uint256 before = bob.balance;
+        vm.expectEmit(address(hub));
+        emit ValtrexHub.JobRefunded(jobId, 0.4 ether);
+        vm.prank(bob);
+        hub.cancelJob(jobId);
+        assertEq(bob.balance - before, 0.4 ether);
+        assertEq(hub.getJob(jobId).balance, 0.6 ether, "what could not be paid is still the job's");
+        assertEq(hub.totalJobBalances(), 0.6 ether);
+
+        vm.deal(address(hub), 5 ether); // the operator tops the hub up
+        vm.prank(bob);
+        hub.cancelJob(jobId);
+        assertEq(bob.balance - before, 1 ether);
+        assertEq(hub.getJob(jobId).balance, 0);
+    }
+
     // ========================================================== gas ceiling
 
     /// @dev Reactive caps a reactive transaction at 900,000 gas and `react()` gets that minus the

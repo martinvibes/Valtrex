@@ -463,7 +463,8 @@ contract ValtrexHub is AbstractReactive {
 
     /// @notice Ends a job for good and refunds its balance.
     /// @dev If a check is still in flight, `minJobBalance` is held back to pay for processing its
-    ///      acknowledgement. Call again once nothing is in flight to collect what is left of it.
+    ///      acknowledgement. Call again once nothing is in flight to collect what is left of it, or
+    ///      whatever an earlier call could not pay.
     function cancelJob(uint256 jobId) external {
         Job storage j = _ownedJob(jobId);
         if (!j.cancelled) {
@@ -477,6 +478,10 @@ contract ValtrexHub is AbstractReactive {
             uint256 hold = minJobBalance;
             refund = refund > hold ? refund - hold : 0;
         }
+        // Billing is an estimate made before Reactive works out the real fee. Should the hub ever hold
+        // less than it owes, pay what is there; the rest stays on the job and can be collected later.
+        uint256 held = address(this).balance;
+        if (refund > held) refund = held;
         if (refund != 0) {
             // forge-lint: disable-next-line(unsafe-typecast) -- at most the job's own uint128 balance.
             uint128 amount = uint128(refund);
@@ -843,20 +848,22 @@ contract ValtrexHub is AbstractReactive {
             uint256 jobId = tab.jobIds[i];
             Job storage j = _jobs[jobId];
             uint256 balance = j.balance;
-            if (price != 0) {
-                uint256 cost = (tab.gas[i] + sharedGas) * price;
-                if (cost > balance) cost = balance;
-                if (cost != 0) {
-                    balance -= cost;
-                    // forge-lint: disable-next-line(unsafe-typecast) -- smaller than the uint128 it came from.
-                    j.balance = uint128(balance);
-                    collected += cost;
-                }
-            }
-            if (balance < floor && j.active && gasleft() >= STOP_GAS_RESERVE) {
+            uint256 cost = (tab.gas[i] + sharedGas) * price;
+            bool switchOff = (cost > balance ? 0 : balance - cost) < floor && j.active && gasleft() >= STOP_GAS_RESERVE;
+            if (switchOff) {
+                // Unsubscribing costs gas that was not measured above. The job being switched off pays it.
+                uint256 gasBefore = gasleft();
                 _stop(jobId, j);
-                emit JobDeactivated(jobId, balance);
+                cost += (gasBefore - gasleft()) * price;
             }
+            if (cost > balance) cost = balance;
+            if (cost != 0) {
+                balance -= cost;
+                // forge-lint: disable-next-line(unsafe-typecast) -- smaller than the uint128 it came from.
+                j.balance = uint128(balance);
+                collected += cost;
+            }
+            if (switchOff) emit JobDeactivated(jobId, balance);
         }
         // forge-lint: disable-next-line(unsafe-typecast) -- a sum of amounts taken from uint128 balances it contains.
         if (collected != 0) _jobBalances -= uint128(collected);
