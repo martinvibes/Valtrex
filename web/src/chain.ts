@@ -1,7 +1,7 @@
 import { createPublicClient, createWalletClient, custom, defineChain, http, parseEventLogs, type Address, type Hex, type Log } from "viem";
 import { deployed, dest, DEST_CHAIN_ID } from "./data";
 import { hubAbi, runnerAbi } from "./generated/abi";
-import { LASNA_ID, LASNA_NAME } from "./links";
+import { chainName, LASNA_ID, LASNA_NAME } from "./links";
 
 export { addressUrl, chainName, txUrl } from "./links";
 
@@ -102,15 +102,22 @@ export async function readHub(): Promise<HubState> {
 
   const jobs: Job[] = [];
   for (let id = jobCount; id >= 1n && jobs.length < 24; id--) {
-    const [j, s] = await Promise.all([L.readContract({ ...hub, functionName: "getJob", args: [id] }), L.readContract({ ...hub, functionName: "getStats", args: [id] })]);
+    const [j, s, triggers] = await Promise.all([
+      L.readContract({ ...hub, functionName: "getJob", args: [id] }),
+      L.readContract({ ...hub, functionName: "getStats", args: [id] }),
+      L.readContract({ ...hub, functionName: "getTriggers", args: [id] }),
+    ]);
     const answered = s.performed + s.notNeeded + s.failed;
+    // Say so when the event that wakes the job is on a different chain from the upkeep.
+    const elsewhere = triggers.find((t) => t.chainId !== j.chainId);
+    const where = elsewhere ? ` on ${chainName(Number(elsewhere.chainId))}` : "";
     jobs.push({
       id,
       owner: j.owner,
       target: j.target,
       chainId: j.chainId,
       status: j.cancelled ? "cancelled" : j.active ? "active" : "off",
-      kind: j.perLog ? "once per log" : j.heartbeat ? `every ${j.heartbeat} tick${j.heartbeat === 1 ? "" : "s"}` : "when an event happens",
+      kind: j.perLog ? `once per log${where}` : j.heartbeat ? `every ${j.heartbeat} tick${j.heartbeat === 1 ? "" : "s"}` : `when an event happens${where}`,
       balance: j.balance,
       inflight: j.inflight,
       dispatched: s.dispatched,
