@@ -143,7 +143,8 @@ export function writeReport(): string {
     md.push("");
     md.push(
       `The first two rows compare blocks of one chain, so they share one clock and cannot be skewed; their resolution is one block. ` +
-        `Rows that mix two chains' timestamps are only as good as those chains' clocks. The wall-clock row is limited by how often the script polls (about every 0.4 s). ` +
+        `Rows that mix two chains' timestamps are only as good as those chains' clocks: each chain stamps a block when its slot opens, so such a difference can read a second or two short, and a very fast step can even read as zero or negative. ` +
+        `The wall-clock row is limited by how often the script polls (about every 0.4 s). ` +
         `Percentiles use linear interpolation between ranks.`,
     );
     md.push("");

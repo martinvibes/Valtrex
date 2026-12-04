@@ -2,9 +2,9 @@
 //
 //   npm run verify
 //
-// Reactive Lasna is verified through Reactive's Sourcify instance; Base Sepolia through Sourcify and
-// Blockscout, neither of which needs an API key. Each attempt is independent: one failing does not
-// stop the others, and the script can simply be run again.
+// Reactive Lasna is verified through Sourcify, which is what Reactive's documentation prescribes and
+// what Reactscan reads; Base Sepolia through Sourcify and Blockscout. None of them needs an API key.
+// Each attempt is independent: one failing does not stop the others, and the script can be run again.
 
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
@@ -30,7 +30,7 @@ const targets: Target[] = [
 ];
 
 const verifiers: Record<number, { name: string; args: string[] }[]> = {
-  [lasna.id]: [{ name: "Reactive Sourcify", args: ["--verifier", "sourcify", "--verifier-url", process.env.LASNA_SOURCIFY ?? "https://sourcify.rnk.dev/"] }],
+  [lasna.id]: [{ name: "Sourcify", args: ["--verifier", "sourcify", ...(process.env.LASNA_SOURCIFY ? ["--verifier-url", process.env.LASNA_SOURCIFY] : [])] }],
   [destId]: [
     { name: "Sourcify", args: ["--verifier", "sourcify"] },
     { name: "Blockscout", args: ["--verifier", "blockscout", "--verifier-url", process.env.DEST_BLOCKSCOUT ?? "https://base-sepolia.blockscout.com/api/"] },
