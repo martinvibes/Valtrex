@@ -5,8 +5,11 @@
   "description": "Deployment, loop generation, measurement and health checks for Valtrex",
   "scripts": {
     "deploy": "tsx src/deploy.ts",
-    "loops": "tsx src/loops.ts",
     "health": "tsx src/health.ts",
+    "loops": "tsx src/loops.ts",
+    "scenario": "tsx src/scenario.ts",
+    "report": "tsx src/report.ts",
+    "relay": "tsx src/relay.ts",
     "abi": "tsx src/export-abi.ts",
     "typecheck": "tsc --noEmit"
   },
