@@ -142,6 +142,7 @@ npm run loops -- 30             # 30 measured loops -> evidence/testnet/
 npm run scenario -- burst       # also: heartbeat, log, poke
 npm run baseline -- 15          # the polling keeper, for comparison
 npm run report                  # rewrites evidence/testnet/LOOPS.md and the section at the top of this file
+npm run verify                  # publishes the sources to Sourcify and Blockscout
 ```
 
 Every script is resumable: each step checks the chain before acting, so a failed run can be started again.
