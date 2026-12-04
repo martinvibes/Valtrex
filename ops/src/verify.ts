@@ -25,6 +25,7 @@ const targets: Target[] = [
   ...(d.controlMonitor ? [{ label: "ERC20BalanceMonitor (baseline control)", address: d.controlMonitor.address, contract: `${vendor}/upkeeps/ERC20BalanceMonitor.sol:ERC20BalanceMonitor`, chainId: destId }] : []),
   ...(d.counter ? [{ label: "UpkeepCounter", address: d.counter.address, contract: `${vendor}/testhelpers/UpkeepCounter.sol:UpkeepCounter`, chainId: destId }] : []),
   ...(d.logCounter ? [{ label: "LogUpkeepCounter", address: d.logCounter.address, contract: `${vendor}/testhelpers/LogUpkeepCounter.sol:LogUpkeepCounter`, chainId: destId }] : []),
+  ...Object.entries(state.eventSources ?? {}).map(([chain, e]) => ({ label: "UpkeepCounter (event source)", address: e.address, contract: `${vendor}/testhelpers/UpkeepCounter.sol:UpkeepCounter`, chainId: Number(chain) })),
   // A forwarder exists once its job has run for the first time.
   ...Object.values(state.jobs).map((j) => ({ label: `UpkeepForwarder (job ${j.jobId})`, address: j.forwarder, contract: "src/UpkeepForwarder.sol:UpkeepForwarder", chainId: destId })),
 ];

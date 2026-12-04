@@ -156,6 +156,38 @@ contract ValtrexHubTest is ReactiveTest {
         assertEq(hub.getStats(jobId).dispatched, 0);
     }
 
+    /// Something Chainlink Automation could not do: the event that wakes an upkeep is on a different
+    /// chain from the upkeep. Here a token on Unichain wakes Chainlink's balance monitor on Base.
+    function test_eventOnOneChainWakesAnUpkeepOnAnother() public {
+        _registerChain(UNICHAIN);
+        TestToken remote = new TestToken();
+        _registerContract(UNICHAIN, address(remote));
+        remote.mint(alice, 1 ether);
+        uint256 jobId = hub.registerJob{ value: 1 ether }(
+            _job(
+                address(monitor),
+                ValtrexHub.Trigger(UNICHAIN, address(remote), TRANSFER, uint256(uint160(alice)), IGNORE, IGNORE)
+            )
+        );
+
+        _spend(alice, 9 ether); // alice runs low on Base, but this job does not watch Base
+        assertEq(_cycle().length, 0, "an event on Base woke a job that only watches Unichain");
+        assertEq(token.balanceOf(alice), 1 ether);
+
+        _switchToChain(UNICHAIN);
+        vm.prank(alice);
+        remote.transfer(carol, 1);
+        _switchToChain(LASNA);
+
+        vm.expectEmit(address(hub));
+        emit ValtrexHub.Dispatched(jobId, 1, hub.CAUSE_EVENT(), 1, UNICHAIN, 0);
+        CallbackResult[] memory callbacks = _cycle();
+
+        assertEq(callbacks.length, 1);
+        assertEq(callbacks[0].destChainId, BASE, "the upkeep is on Base, so that is where the callback goes");
+        assertEq(token.balanceOf(alice), 10 ether, "the monitor on Base did not top alice up");
+    }
+
     function test_acknowledgementSettlesTheDispatchAndRecordsTheRoundTrip() public {
         uint256 jobId = _registerMonitorJob();
         _spend(alice, 9 ether);

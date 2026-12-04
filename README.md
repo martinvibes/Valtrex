@@ -87,6 +87,10 @@ package and fails if any vendored file differs, and CI runs it on every push.
 
 `checkData` and a per-job gas limit work as they did on Chainlink.
 
+The event does not have to be on the upkeep's chain. Each trigger names its own chain, so an event on Ethereum
+Sepolia, Unichain Sepolia or Reactive itself can wake an upkeep on Base Sepolia. Chainlink's log triggers could
+only watch the chain the upkeep was on.
+
 ## Measurement
 
 Reactive Omni's claim is speed, so the question worth answering is how long an upkeep waits after its event.
@@ -103,7 +107,8 @@ every 15 seconds, send `performUpkeep` when it returns true. Nothing in the base
 This is not a claim to beat Chainlink's own network, which checked every block.
 
 [ops/src/scenario.ts](ops/src/scenario.ts) records the behaviours a plain loop does not show: a burst of three
-events answered by two callbacks, a timer job, a log-trigger job, and a check requested by hand.
+events answered by two callbacks, a timer job, a log-trigger job, a check requested by hand, and a job woken by
+an event on a different chain from its upkeep.
 
 ## Tests
 
@@ -112,14 +117,14 @@ git clone --recurse-submodules https://github.com/martinvibes/Valtrex && cd Valt
 forge test
 ```
 
-- **89 tests** across the hub, the runner and the log codec, written test-first. The hub's tests run it against
+- **90 tests** across the hub, the runner and the log codec, written test-first. The hub's tests run it against
   Reactive's own test harness with the real Chainlink contracts on the other side.
 - **A fork test against the contracts Reactive has deployed** ([LiveContracts.t.sol](contracts/test/fork/LiveContracts.t.sol)).
   It forks Lasna and Base Sepolia, then drives one complete loop through the live system contract and the live
   callback proxy, calling the entry points Reactive's node calls from the addresses it calls them from. It asserts
   both fee charges were paid, nobody is left in debt, and the job was billed at least what the reactions cost.
   It needs `LASNA_RPC` and `BASE_SEPOLIA_RPC` and is skipped without them.
-- **Mutation testing** ([tools/mutate.py](tools/mutate.py)). Thirty-three deliberate faults are injected into the
+- **Mutation testing** ([tools/mutate.py](tools/mutate.py)). Thirty-four deliberate faults are injected into the
   hub one at a time: off-by-ones, missing guards, dropped state updates. Every one is caught by a test. Writing
   this found a real bug, in which retries could starve timer jobs of gas in a busy tick.
 - **Worst-case gas, measured with cold storage**: five jobs woken by one log, the busiest possible timer tick,
@@ -139,7 +144,7 @@ npm run deploy -- --plan        # shows balances and what would be spent; sends 
 npm run deploy                  # hub on Lasna, runner + Chainlink monitor on Base Sepolia, first job
 npm run health                  # debts, reserves, job state
 npm run loops -- 30             # 30 measured loops -> evidence/testnet/
-npm run scenario -- burst       # also: heartbeat, log, poke
+npm run scenario -- burst       # also: heartbeat, log, poke, crosschain
 npm run baseline -- 15          # the polling keeper, for comparison
 npm run report                  # rewrites evidence/testnet/LOOPS.md and the section at the top of this file
 npm run verify                  # publishes the sources to Sourcify and Blockscout

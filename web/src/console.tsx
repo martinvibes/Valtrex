@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { formatEther, isAddress, isHex, parseEther, parseEventLogs, toEventSelector, type Address, type Hex } from "viem";
 import { chainName, connect, D, Feed, HUB, hubAbi, injected, L, lasna, readHub, RUNNER, runnerAbi, useLasna, wallet, type FeedRow, type HubState, type Job } from "./chain";
 import { deployed, DEST_CHAIN_ID } from "./data";
+import { LASNA_ID, LASNA_NAME, ORIGIN_CHAINS } from "./links";
 import { Addr, Footer, RehearsalNotice, Top, Tx } from "./shared";
 import "./styles.css";
 
@@ -282,7 +283,7 @@ function Loops({ rows, complete, state }: { rows: FeedRow[]; complete: boolean; 
                       {r.cause || "–"}
                       {r.attempts > 1 && `, ${r.attempts} attempts`}
                     </td>
-                    <td>{r.originTx && r.originChainId !== lasna.id ? <Tx chainId={r.originChainId} hash={r.originTx} /> : <span className="fine">{r.cause === "timer" ? "cron tick" : "–"}</span>}</td>
+                    <td>{r.originTx && (r.originChainId !== lasna.id || r.cause === "event") ? <Tx chainId={r.originChainId} hash={r.originTx} /> : <span className="fine">{r.cause === "timer" ? "cron tick" : "–"}</span>}</td>
                     <td>
                       <Tx chainId={lasna.id} hash={r.reactionTx} />
                     </td>
@@ -334,6 +335,7 @@ function topicOf(text: string): bigint | null {
 function Register({ state, me, openWallet, walletError, onDone }: { state: HubState | null; me: Address | null; openWallet: () => void; walletError: string | null; onDone: () => void }) {
   const [kind, setKind] = useState<Kind>("event");
   const [target, setTarget] = useState("");
+  const [origin, setOrigin] = useState(DEST_CHAIN_ID);
   const [emitter, setEmitter] = useState("");
   const [signature, setSignature] = useState("Transfer(address,address,uint256)");
   const [topic1, setTopic1] = useState("");
@@ -431,7 +433,7 @@ function Register({ state, me, openWallet, walletError, onDone }: { state: HubSt
             gasLimit: 0n,
             heartbeat: kind === "timer" ? Number(every) : 0,
             perLog: kind === "log",
-            triggers: kind === "timer" ? [] : [{ chainId: BigInt(DEST_CHAIN_ID), emitter: emitter as Address, topic0: topic0!, topic1: topicOf(topic1)!, topic2: topicOf(topic2)!, topic3: IGNORE }],
+            triggers: kind === "timer" ? [] : [{ chainId: BigInt(origin), emitter: emitter as Address, topic0: topic0!, topic1: topicOf(topic1)!, topic2: topicOf(topic2)!, topic3: IGNORE }],
           },
         ],
         value: fundWei,
@@ -491,6 +493,22 @@ function Register({ state, me, openWallet, walletError, onDone }: { state: HubSt
             </label>
           ) : (
             <>
+              <label className="field origin">
+                <span>Chain the event is on</span>
+                <select value={origin} onChange={(e) => setOrigin(Number(e.target.value))}>
+                  {ORIGIN_CHAINS.map((id) => (
+                    <option key={id} value={id}>
+                      {id === LASNA_ID ? LASNA_NAME : chainName(id)}
+                      {id === DEST_CHAIN_ID ? " (the upkeep's chain)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {origin !== DEST_CHAIN_ID && (
+                <p className="field-note">
+                  The event is on {origin === LASNA_ID ? LASNA_NAME : chainName(origin)} and the upkeep is on {chainName(DEST_CHAIN_ID)}. Reactive carries it across; Chainlink's log triggers could only watch the upkeep's own chain.
+                </p>
+              )}
               <label className="field">
                 <span>Contract that emits the event</span>
                 <input className="hex" type="text" value={emitter} onChange={(e) => setEmitter(e.target.value.trim())} placeholder="0x…" spellCheck={false} autoComplete="off" />

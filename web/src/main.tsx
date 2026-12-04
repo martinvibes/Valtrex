@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { chainName, LASNA_ID } from "./links";
+import { chainName, LASNA_ID, txUrl } from "./links";
 import { bundle, DEST_CHAIN_ID } from "./data";
 import { CHAINLINK_GUIDE, CONSOLE, EVIDENCE, Footer, RehearsalNotice, REPO, Top, Tx } from "./shared";
 import "./styles.css";
@@ -15,6 +15,9 @@ const destName = chainName(DEST_CHAIN_ID);
 // The most recent loop that ran end to end, used to show one loop's four transactions.
 const example = [...(bundle.loops?.loops ?? [])].reverse().find((l) => l.result === "performed" && l.trace?.callback && l.trace.settled);
 const scenario = (name: string) => bundle.scenarios?.find((s) => s.name === name);
+const cross = scenario("Event on another chain");
+const crossOrigin = cross?.txs.find((t) => t.label === "origin event");
+const crossCallback = cross?.txs.find((t) => t.label.includes("callback"));
 const plain = (x: number) => (x < 1e-6 ? x.toFixed(12).replace(/0+$/, "") : String(x));
 
 function Landing() {
@@ -257,6 +260,25 @@ function Landing() {
                 </tbody>
               </table>
             </div>
+            <p className="intro" style={{ marginTop: 26 }}>
+              The event does not have to be on the upkeep's chain. A job's trigger names its own chain
+              {crossOrigin && crossCallback ? (
+                <>
+                  :{" "}
+                  <a href={txUrl(crossOrigin.chainId, crossOrigin.txHash)} target="_blank" rel="noreferrer">
+                    this event on {chainName(crossOrigin.chainId)}
+                  </a>{" "}
+                  woke{" "}
+                  <a href={txUrl(crossCallback.chainId, crossCallback.txHash)} target="_blank" rel="noreferrer">
+                    an upkeep on {chainName(crossCallback.chainId)}
+                  </a>
+                  .
+                </>
+              ) : (
+                <>, so an event on Ethereum Sepolia, Unichain Sepolia or Reactive itself can wake an upkeep on {destName}.</>
+              )}{" "}
+              Chainlink's log triggers could only watch the chain the upkeep was on.
+            </p>
           </div>
         </section>
 

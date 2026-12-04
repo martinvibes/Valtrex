@@ -6,12 +6,12 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { formatEther, type Chain, type Hex } from "viem";
-import { addressUrl, destination, lasna, loadState, ROOT, txUrl } from "./env.js";
+import { addressUrl, chainById, destination, lasna, loadState, ROOT, txUrl } from "./env.js";
 import { percentile, readEvidence, summarize, writeEvidence, type BaselineFile, type LoopsFile, type ScenarioRecord } from "./loop.js";
 
 const link = (chainId: number, hash: Hex | undefined) => {
   if (!hash) return "–";
-  const chain = chainId === lasna.id ? lasna : destination(chainId).chain;
+  const chain = chainById(chainId);
   return `[\`${hash.slice(0, 10)}…\`](${txUrl(chain, hash)})`;
 };
 

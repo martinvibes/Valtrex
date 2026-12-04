@@ -5,10 +5,11 @@
 //   npm run scenario -- heartbeat   a job with no events at all, run on a timer; then cancelled and refunded
 //   npm run scenario -- log         a Chainlink log-trigger upkeep: one run per matching log
 //   npm run scenario -- poke        a check requested by hand from Reactive
+//   npm run scenario -- crosschain  an event on one chain wakes an upkeep on another
 
-import { formatEther, parseEther, parseEventLogs, type Address, type Hex } from "viem";
+import { formatEther, parseEther, parseEventLogs, toEventSelector, type Address, type Hex } from "viem";
 import { erc20Abi } from "./abis.js";
-import { account, destination, lasna, loadState, mined, REACTIVE_IGNORE, saveState, signer, sleep } from "./env.js";
+import { account, artifact, chainById, deploy, destination, lasna, loadState, mined, ORIGINS, reader, REACTIVE_IGNORE, saveState, signer, sleep } from "./env.js";
 import { balanceMonitorAbi, hubAbi, logUpkeepCounterAbi, upkeepCounterAbi } from "./generated/abi.js";
 import { clients, followDispatch, readEvidence, writeEvidence, type DispatchTrace, type ScenarioRecord } from "./loop.js";
 
@@ -37,7 +38,7 @@ const traceTxs = (label: string, t: DispatchTrace) => [
   ...(t.settled ? [{ label: `${label}: settled`, chainId: lasna.id, txHash: t.settled.txHash }] : []),
 ];
 
-async function register(name: string, params: { target: Address; heartbeat: number; perLog: boolean; triggers: { emitter: Address; topic0: bigint; topic1?: bigint }[] }, fund: bigint) {
+async function register(name: string, params: { target: Address; heartbeat: number; perLog: boolean; triggers: { chainId?: number; emitter: Address; topic0: bigint; topic1?: bigint }[] }, fund: bigint) {
   const existing = state.jobs[name];
   if (existing) {
     const job = await c.L.readContract({ ...hub, functionName: "getJob", args: [BigInt(existing.jobId)] });
@@ -54,7 +55,7 @@ async function register(name: string, params: { target: Address; heartbeat: numb
         gasLimit: 0n,
         heartbeat: params.heartbeat,
         perLog: params.perLog,
-        triggers: params.triggers.map((t) => ({ chainId: BigInt(destId), emitter: t.emitter, topic0: t.topic0, topic1: t.topic1 ?? REACTIVE_IGNORE, topic2: REACTIVE_IGNORE, topic3: REACTIVE_IGNORE })),
+        triggers: params.triggers.map((t) => ({ chainId: BigInt(t.chainId ?? destId), emitter: t.emitter, topic0: t.topic0, topic1: t.topic1 ?? REACTIVE_IGNORE, topic2: REACTIVE_IGNORE, topic3: REACTIVE_IGNORE })),
       },
     ],
     value: fund,
@@ -240,7 +241,90 @@ async function poke() {
   });
 }
 
-const scenarios: Record<string, () => Promise<void>> = { burst, heartbeat, log: logTrigger, poke };
+// ------------------------------------------------------------- crosschain
+/** The first chain other than the upkeep's on which this wallet can pay for one small transaction. */
+async function pickOrigin(): Promise<number> {
+  if (process.env.ORIGIN_CHAIN) return Number(process.env.ORIGIN_CHAIN);
+  for (const id of [1301, 11155111]) {
+    if (id === destId || !ORIGINS[id]?.weth) continue;
+    try {
+      if ((await reader(ORIGINS[id]!.chain).getBalance({ address: me })) >= parseEther("0.0001")) return id;
+    } catch {
+      /* an unreachable RPC is the same as no funds: try the next chain */
+    }
+  }
+  return lasna.id;
+}
+
+async function crosschain() {
+  if (!d.counter) throw new Error("UpkeepCounter is not deployed; run `npm run deploy`");
+  const origin = await pickOrigin();
+  if (origin === destId) throw new Error("ORIGIN_CHAIN is the upkeep's own chain; pick another");
+  const originChain = chainById(origin);
+  const counter = { address: d.counter.address, abi: upkeepCounterAbi } as const;
+
+  // What the job watches, and the one transaction that will set it off.
+  //  - On another EVM testnet: a WETH transfer made by this wallet. A transfer of zero to itself is
+  //    enough to emit the event, so the wallet needs gas there and nothing else.
+  //  - On Reactive itself (no second chain's gas needed, and still not the upkeep's chain): a second
+  //    copy of Chainlink's UpkeepCounter, deployed there as an event source. Performing it by hand
+  //    emits PerformingUpkeep. The hub refuses its own events as triggers, so it cannot serve here.
+  const weth = ORIGINS[origin]?.weth;
+  const onReactive = origin === lasna.id;
+  let watched: { chainId: number; emitter: Address; topic0: bigint; topic1: bigint };
+  let what: string;
+  let sendEvent: () => Promise<Hex>;
+  if (onReactive) {
+    state.eventSources ??= {};
+    if (!state.eventSources[String(origin)]) {
+      state.eventSources[String(origin)] = await deploy(lasna, "UpkeepCounter on Reactive, as an event source", artifact("UpkeepCounter"), [10n ** 12n, 0n]);
+      saveState(state);
+    }
+    const source = state.eventSources[String(origin)]!.address;
+    watched = { chainId: origin, emitter: source, topic0: BigInt(toEventSelector("PerformingUpkeep(address,uint256,uint256,uint256,uint256)")), topic1: BigInt(me) };
+    what = "the `PerformingUpkeep` event of a second `UpkeepCounter`";
+    sendEvent = () => L.writeContract({ address: source, abi: upkeepCounterAbi, functionName: "performUpkeep", args: ["0x"] });
+  } else {
+    if (!weth) throw new Error(`No WETH address known on ${originChain.name}`);
+    watched = { chainId: origin, emitter: weth, topic0: BigInt(toEventSelector("Transfer(address,address,uint256)")), topic1: BigInt(me) };
+    what = "a WETH transfer from the deployer";
+    sendEvent = () => signer(originChain).writeContract({ address: weth, abi: erc20Abi, functionName: "transfer", args: [me, 0n] });
+  }
+  console.log(`Origin: ${originChain.name} (${what.replaceAll("`", "")}). Upkeep: UpkeepCounter on ${dest.chain.name}.`);
+
+  const startCount = await c.D.readContract({ ...counter, functionName: "counter" });
+  const { jobId, txHash } = await register("crosschain", { target: d.counter.address, heartbeat: 0, perLog: false, triggers: [watched] }, parseEther(process.env.CROSSCHAIN_FUND ?? "0.3"));
+  await sleep(10_000); // let Reactive start watching the new subscription
+
+  const [before, lasnaFrom, destFrom] = await Promise.all([dispatchCount(), c.L.getBlockNumber(), c.D.getBlockNumber()]);
+  const sentAt = Date.now();
+  const originTx = await sendEvent();
+  await mined(originChain, originTx, `the watched event on ${originChain.name}`);
+
+  const t = await followDispatch(c, { jobId, afterDispatchId: before, lasnaFrom, destFrom, sentAt, onPhase: (p) => console.log(`  ${p}`) });
+  if (!t?.settled) throw new Error("the dispatch did not settle");
+  const endCount = await c.D.readContract({ ...counter, functionName: "counter" });
+  const refundTxs = await cancelAndRefund(jobId);
+
+  save({
+    name: "Event on another chain",
+    ran: new Date().toISOString(),
+    jobId: jobId.toString(),
+    summary:
+      `The event and the upkeep are on different chains. Chainlink's \`UpkeepCounter\` on ${dest.chain.name} was registered to wake on ${what} on ${originChain.name}. ` +
+      `One such event was sent; Reactive handed it to the hub, and the upkeep ran on ${dest.chain.name} (outcome: ${t.settled.outcome}; the counter went from ${startCount} to ${endCount}). ` +
+      `Chainlink Automation's log triggers could only watch the chain the upkeep was on. The job was then cancelled and refunded.`,
+    txs: [
+      { label: "register", chainId: lasna.id, txHash },
+      { label: "origin event", chainId: origin, txHash: originTx },
+      ...traceTxs("check", t),
+      ...refundTxs.map((h) => ({ label: "cancel and refund", chainId: lasna.id, txHash: h })),
+    ],
+    traces: [t],
+  });
+}
+
+const scenarios: Record<string, () => Promise<void>> = { burst, heartbeat, log: logTrigger, poke, crosschain };
 const run = scenarios[process.argv[2] ?? ""];
 if (!run) {
   console.error(`usage: npm run scenario -- <${Object.keys(scenarios).join(" | ")}>`);

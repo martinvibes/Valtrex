@@ -9,6 +9,9 @@
 //
 //   LASNA_RPC=http://127.0.0.1:28545 BASE_SEPOLIA_RPC=http://127.0.0.1:28546 DEPLOYMENT=localfork npm run relay
 //
+// To rehearse a job whose event is on a third chain, fork that chain too, point its RPC variable
+// at the fork and list it: RELAY_ORIGINS=1301 UNICHAIN_SEPOLIA_RPC=http://127.0.0.1:28547
+//
 // It refuses to run against anything that is not anvil.
 
 import {
@@ -27,7 +30,7 @@ import {
   type Log,
 } from "viem";
 import { callbackConfigParams, callbackProxyAbi, systemAbi } from "./abis.js";
-import { CRON_TOPICS, destination, lasna, loadState, reader, REACTIVE_IGNORE, sleep, SYSTEM } from "./env.js";
+import { chainById, CRON_TOPICS, destination, lasna, loadState, reader, REACTIVE_IGNORE, sleep, SYSTEM } from "./env.js";
 
 /** Sender of every reactive transaction on Lasna. */
 const INJECTOR: Address = "0x038E06667e42782E571EaB20432b9237F9bD6B82";
@@ -53,6 +56,13 @@ const test = (chain: Chain) => createTestClient({ chain, mode: "anvil", transpor
 const unlocked = (chain: Chain) => createWalletClient({ chain, transport: http() });
 const L = { read: reader(lasna), test: test(lasna), write: unlocked(lasna) };
 const D = { read: reader(dest.chain), test: test(dest.chain), write: unlocked(dest.chain) };
+/** Chains whose logs are carried to the hub: the destination, plus any others being rehearsed. */
+const origins = [destId, ...(process.env.RELAY_ORIGINS ?? "").split(",").filter(Boolean).map(Number).filter((id) => id !== destId && id !== lasna.id)].map((id) => ({
+  id,
+  chain: chainById(id),
+  read: reader(chainById(id)),
+  seen: 0n,
+}));
 
 type Sub = { chainId: bigint; emitter: Address; topics: [bigint, bigint, bigint, bigint] };
 const subs = new Map<string, Sub>();
@@ -154,19 +164,21 @@ async function deliver(log: Log) {
 }
 
 async function main() {
-  await Promise.all([requireAnvil(lasna), requireAnvil(dest.chain)]);
+  await Promise.all([requireAnvil(lasna), ...origins.map((o) => requireAnvil(o.chain))]);
   await L.test.impersonateAccount({ address: INJECTOR });
   await L.test.setBalance({ address: INJECTOR, value: parseEther("1000") });
   await D.test.impersonateAccount({ address: sender! });
   await D.test.setBalance({ address: sender!, value: parseEther("10") });
   // Real chains keep producing blocks whether or not anything happens; the hub's timers rely on it.
   await L.test.setIntervalMining({ interval: 1 });
-  await D.test.setIntervalMining({ interval: 2 });
+  for (const o of origins) {
+    await test(o.chain).setIntervalMining({ interval: 2 });
+    o.seen = await o.read.getBlockNumber();
+  }
 
   let lasnaSeen = BigInt(state.hub!.block) - 1n;
-  let destSeen = await D.read.getBlockNumber();
   const startedAt = await L.read.getBlockNumber();
-  console.log(`Relay for hub ${hub}: Lasna fork from block ${lasnaSeen + 1n}, ${dest.chain.name} fork from block ${destSeen + 1n}`);
+  console.log(`Relay for hub ${hub}: Lasna fork from block ${lasnaSeen + 1n}; ${origins.map((o) => `${o.chain.name} fork from block ${o.seen + 1n}`).join("; ")}`);
 
   for (;;) {
     // ---- Lasna: subscription changes, callback requests, and the timer
@@ -197,18 +209,31 @@ async function main() {
           `timer tick at block ${n}`,
         );
       }
+
+      // Reactive is an origin chain too: ordinary logs there that the hub subscribed to. The system
+      // contract's own logs and the timer are handled above.
+      const ownFrom = (lasnaSeen < startedAt ? startedAt : lasnaSeen) + 1n;
+      if (ownFrom <= lasnaHead && [...subs.values()].some((s) => s.chainId === BigInt(lasna.id) && s.emitter.toLowerCase() !== CRON_EMITTER.toLowerCase())) {
+        for (const log of await L.read.getLogs({ fromBlock: ownFrom, toBlock: lasnaHead })) {
+          const from = log.address.toLowerCase();
+          if (from === SYSTEM.toLowerCase() || from === CRON_EMITTER.toLowerCase()) continue;
+          if (!matches(BigInt(lasna.id), log.address, log.topics)) continue;
+          await trigger(recordOf(lasna.id, log), `${lasna.name} log ${log.topics[0]?.slice(0, 10)}… from ${log.address.slice(0, 10)}…`);
+        }
+      }
       lasnaSeen = lasnaHead;
     }
 
-    // ---- destination chain: every log the hub is subscribed to
-    const destHead = await D.read.getBlockNumber();
-    if (destHead > destSeen) {
-      const logs = await D.read.getLogs({ fromBlock: destSeen + 1n, toBlock: destHead });
+    // ---- every other origin chain: each log the hub is subscribed to
+    for (const o of origins) {
+      const head = await o.read.getBlockNumber();
+      if (head <= o.seen) continue;
+      const logs = await o.read.getLogs({ fromBlock: o.seen + 1n, toBlock: head });
       for (const log of logs) {
-        if (!matches(BigInt(destId), log.address, log.topics)) continue;
-        await trigger(recordOf(destId, log), `${dest.chain.name} log ${log.topics[0]?.slice(0, 10)}… from ${log.address.slice(0, 10)}…`);
+        if (!matches(BigInt(o.id), log.address, log.topics)) continue;
+        await trigger(recordOf(o.id, log), `${o.chain.name} log ${log.topics[0]?.slice(0, 10)}… from ${log.address.slice(0, 10)}…`);
       }
-      destSeen = destHead;
+      o.seen = head;
     }
 
     await sleep(300);

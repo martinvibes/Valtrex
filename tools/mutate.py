@@ -3,6 +3,7 @@
 that the test suite notices each one.
 
     python3 tools/mutate.py            # from the repository root; takes a few minutes
+    python3 tools/mutate.py retry      # only the faults whose name contains "retry"
 
 A line coverage number says which lines ran, not whether any test would fail if a line were wrong.
 Each entry below is a small, plausible fault: an off-by-one, a missing guard, a dropped state
@@ -51,10 +52,13 @@ MUTATIONS = [
  ("retries ignore gas", "while (done < scan && gasleft() >= stopBelow) {", "while (done < scan) {"),
  ("wrong wildcard probe", "pattern & 2 == 0 ? log.topic2 : REACTIVE_IGNORE,", "pattern & 2 == 0 ? log.topic3 : REACTIVE_IGNORE,"),
  ("abandon leaves job wedged", "        if (j.pending == dispatchId) j.pending = 0;\n", ""),
+ ("origin recorded as the upkeep's chain", "_dispatchCheck(jobId, j, CAUSE_EVENT, log.chainId, log.txHash);", "_dispatchCheck(jobId, j, CAUSE_EVENT, j.chainId, log.txHash);"),
 ]
 
 
 def main() -> int:
+    wanted = sys.argv[1].lower() if len(sys.argv) > 1 else ""
+    chosen = [m for m in MUTATIONS if wanted in m[0].lower()]
     with tempfile.TemporaryDirectory(prefix="valtrex-mutate-") as tmp:
         work = pathlib.Path(tmp) / "contracts"
         work.mkdir()
@@ -68,7 +72,7 @@ def main() -> int:
         hub = work / "src" / "ValtrexHub.sol"
         original = hub.read_text()
         survivors = []
-        for name, old, new in MUTATIONS:
+        for name, old, new in chosen:
             if original.count(old) != 1:
                 print(f"STALE     {name}: its pattern occurs {original.count(old)} times; update this script")
                 survivors.append(name + " (stale pattern)")
@@ -88,8 +92,8 @@ def main() -> int:
                 survivors.append(name)
             sys.stdout.flush()
 
-    caught = len(MUTATIONS) - len(survivors)
-    print(f"\n{caught} of {len(MUTATIONS)} faults caught." + (f" Survivors: {survivors}" if survivors else ""))
+    caught = len(chosen) - len(survivors)
+    print(f"\n{caught} of {len(chosen)} faults caught." + (f" Survivors: {survivors}" if survivors else ""))
     return 1 if survivors else 0
 
 

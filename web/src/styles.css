@@ -682,7 +682,8 @@ fieldset small {
   max-width: 60ch;
 }
 input[type="text"],
-input[type="number"] {
+input[type="number"],
+select {
   width: 100%;
   font: inherit;
   font-size: 15.5px;
@@ -695,6 +696,23 @@ input[type="number"] {
 input.hex {
   font-family: var(--mono);
   font-size: 13.5px;
+}
+select {
+  appearance: none;
+  padding-right: 34px;
+  cursor: pointer;
+  /* a plain chevron, drawn so the control looks the same in every browser */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%2310261c' stroke-width='1.8'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
+.field-note {
+  margin: -8px 0 18px;
+  padding-left: 12px;
+  border-left: 3px solid var(--blue);
+  color: var(--graphite);
+  font-size: 14px;
+  max-width: 62ch;
 }
 input::placeholder {
   color: #7d9083;
@@ -736,6 +754,18 @@ fieldset {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 14px;
+}
+.field.origin select {
+  max-width: 340px;
+}
+@media (max-width: 560px) {
+  .pair {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .field.origin select {
+    max-width: none;
+  }
 }
 .slip {
   border: 1.5px solid var(--ink);

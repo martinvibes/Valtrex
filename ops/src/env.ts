@@ -78,6 +78,29 @@ export const unichainSepolia = defineChain({
   testnet: true,
 });
 
+export const sepolia = defineChain({
+  id: 11155111,
+  name: "Ethereum Sepolia",
+  nativeCurrency: { name: "Sepolia Ether", symbol: "ETH", decimals: 18 },
+  rpcUrls: { default: { http: [process.env.SEPOLIA_RPC ?? "https://ethereum-sepolia-rpc.publicnode.com"] } },
+  blockExplorers: { default: { name: "Etherscan", url: "https://sepolia.etherscan.io" } },
+  testnet: true,
+});
+
+/** Every chain Reactive's testnet reads events from. A job's trigger can be on any of them. */
+export const ORIGINS: Record<number, { chain: Chain; weth?: Address }> = {
+  84532: { chain: baseSepolia, weth: "0x4200000000000000000000000000000000000006" },
+  1301: { chain: unichainSepolia, weth: "0x4200000000000000000000000000000000000006" },
+  11155111: { chain: sepolia, weth: "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14" },
+  5318007: { chain: lasna },
+};
+
+export function chainById(chainId: number): Chain {
+  const found = ORIGINS[chainId];
+  if (!found) throw new Error(`Chain ${chainId} is not one Reactive's testnet reads. Known: ${Object.keys(ORIGINS).join(", ")}`);
+  return found.chain;
+}
+
 export const DESTINATIONS: Record<number, Destination> = {
   84532: {
     chain: baseSepolia,
@@ -144,6 +167,8 @@ export type State = {
     }
   >;
   jobs: Record<string, JobRecord>;
+  /** Contracts deployed only to emit an event on some origin chain, by chain id (cross-chain scenario). */
+  eventSources?: Record<string, Deployed>;
 };
 
 const stateFile = resolve(ROOT, "deployments", `${process.env.DEPLOYMENT ?? "testnet"}.json`);
