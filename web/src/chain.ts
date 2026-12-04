@@ -1,5 +1,5 @@
 import { createPublicClient, createWalletClient, custom, defineChain, http, parseEventLogs, type Address, type Hex, type Log } from "viem";
-import { deployed, dest, DEST_CHAIN_ID } from "./data";
+import { deployed, dest, DEST_CHAIN_ID, isRehearsal } from "./data";
 import { hubAbi, runnerAbi } from "./generated/abi";
 import { chainName, LASNA_ID, LASNA_NAME } from "./links";
 
@@ -28,8 +28,10 @@ export const baseSepolia = defineChain({
 export const L = createPublicClient({ chain: lasna, transport: http(undefined, { retryCount: 3 }) });
 export const D = createPublicClient({ chain: baseSepolia, transport: http(undefined, { retryCount: 3 }) });
 
-export const HUB = deployed?.hub?.address as Address | undefined;
-export const RUNNER = dest?.runner?.address as Address | undefined;
+/** A rehearsal's contracts exist only on the local forks it ran on, so there is nothing to read unless the build points at them. */
+export const UNREACHABLE = isRehearsal && !env.VITE_LASNA_RPC;
+export const HUB = (UNREACHABLE ? undefined : deployed?.hub?.address) as Address | undefined;
+export const RUNNER = (UNREACHABLE ? undefined : dest?.runner?.address) as Address | undefined;
 const HUB_BLOCK = BigInt(deployed?.hub?.block ?? 0);
 
 export const OUTCOMES = ["", "performed", "not needed", "check failed", "perform failed"];

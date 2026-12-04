@@ -1,7 +1,7 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { formatEther, isAddress, isHex, parseEther, parseEventLogs, toEventSelector, type Address, type Hex } from "viem";
-import { chainName, connect, D, Feed, HUB, hubAbi, injected, L, lasna, readHub, RUNNER, runnerAbi, useLasna, wallet, type FeedRow, type HubState, type Job } from "./chain";
+import { chainName, connect, D, Feed, HUB, hubAbi, injected, L, lasna, readHub, RUNNER, runnerAbi, UNREACHABLE, useLasna, wallet, type FeedRow, type HubState, type Job } from "./chain";
 import { deployed, DEST_CHAIN_ID } from "./data";
 import { LASNA_ID, LASNA_NAME, ORIGIN_CHAINS } from "./links";
 import { Addr, Footer, Top, Tx } from "./shared";
@@ -611,7 +611,11 @@ function Console() {
           {HUB && <Verdict state={state} error={error} />}
         </div>
         {!HUB ? (
-          <p className="empty status">There is no deployment to read. Deploy Valtrex with the scripts in the repository's ops folder, then rebuild this site.</p>
+          <p className="empty status">
+            {UNREACHABLE
+              ? "The console reads the public testnets, and the testnet deployment is not live yet. What the landing page shows was recorded on local forks."
+              : "There is no deployment to read. Deploy Valtrex with the scripts in the repository's ops folder, then rebuild this site."}
+          </p>
         ) : (
           <>
             <Status state={state} error={error} />
