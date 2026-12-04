@@ -349,6 +349,33 @@ contract ValtrexHubTest is ReactiveTest {
         assertEq(token.balanceOf(alice), 10 ether);
     }
 
+    /// An event that arrives while a check is in flight is kept as one follow-up check. When that check
+    /// was abandoned the follow-up used to be forgotten with it: the upkeep was needed, and nothing
+    /// would look at it again until some later event.
+    function test_abandonedCheckStillGetsTheFollowUpThatWasQueuedBehindIt() public {
+        hub.setLimits(20, 3, 0.05 ether, 100);
+        uint256 jobId = _registerMonitorJob();
+        bytes memory runnerCode = address(runner).code;
+        vm.etch(address(runner), ""); // the destination is unreachable
+
+        _spend(alice, 1 ether); // alice has 9 left: nothing for the upkeep to do
+        _cycle(); // check 1 is requested, and lost
+        _spend(alice, 8 ether); // alice has 1 left: now the upkeep is needed
+        _cycle();
+        assertTrue(hub.getJob(jobId).dirty, "the second event waits behind the check in flight");
+
+        for (uint256 i = 0; i < 6; ++i) {
+            _tick(); // two retries, both lost, then check 1 is abandoned
+        }
+        assertEq(hub.getStats(jobId).abandoned, 1);
+        assertEq(hub.getJob(jobId).pending, 2, "the queued follow-up was dropped with the abandoned check");
+
+        vm.etch(address(runner), runnerCode); // the destination is back
+        _tick();
+        _tick(); // the follow-up's own retry gets through
+        assertEq(token.balanceOf(alice), 10 ether, "alice was never topped up");
+    }
+
     // ============================================================ heartbeat
 
     function test_heartbeatJobRunsOnScheduleWithoutAnyEvent() public {
@@ -1534,6 +1561,52 @@ contract ValtrexHubTest is ReactiveTest {
         }
         for (uint256 id = 13; id <= 24; ++id) {
             assertEq(hub.getStats(id).dispatched, 1, "a due heartbeat job was never reached");
+        }
+    }
+
+    /// The costliest thing a tick does for one dispatch: give up on it and start the follow-up check that
+    /// was queued behind it. Six of those and six due timer jobs, with every amount of gas.
+    function test_tickThatAbandonsChecksAndStartsTheirFollowUpsNeverRunsOutOfGas() public {
+        vm.txGasPrice(100 gwei);
+        vm.fee(100 gwei);
+        hub.setCallbackGasPrice(BASE, 1 gwei);
+        hub.setLimits(1, 1, 0.1 ether, 100); // one attempt only: a stale dispatch is abandoned at first sight
+        for (uint256 i = 0; i < 6; ++i) {
+            ValtrexHub.JobParams memory p = _fourTriggerJob(i + 1, 0);
+            p.checkData = new bytes(256);
+            uint256 id = hub.registerJob{ value: 1 ether }(p);
+            hub.poke(id); // a check in flight
+            hub.poke(id); // and a follow-up queued behind it
+        }
+        for (uint256 i = 0; i < 6; ++i) {
+            ValtrexHub.JobParams memory p;
+            p.chainId = BASE;
+            p.target = address(monitor);
+            p.heartbeat = 1;
+            p.checkData = new bytes(256);
+            hub.registerJob{ value: 1 ether }(p);
+        }
+        vm.roll(block.number + 10);
+
+        IReactive.LogRecord memory tick;
+        tick.chainId = LASNA;
+        tick.contractAddress = OmniConstants.LEGACY_PROXY_ADDR;
+        tick.topic0 = CRON10;
+        tick.topic1 = block.number;
+        tick.opCode = 2;
+
+        _wakeWithEveryAmountOfGas(tick);
+
+        // And with the gas a reaction really gets, a few ticks work through all of it.
+        for (uint256 i = 0; i < 6; ++i) {
+            assertTrue(_reactCold(tick), "react() ran out of gas");
+        }
+        for (uint256 id = 1; id <= 6; ++id) {
+            assertEq(hub.getStats(id).abandoned, 1, "a stale check was never given up on");
+            assertEq(hub.getStats(id).dispatched, 2, "a follow-up was never started");
+        }
+        for (uint256 id = 7; id <= 12; ++id) {
+            assertGt(hub.getStats(id).dispatched, 0, "a due timer job was never reached");
         }
     }
 

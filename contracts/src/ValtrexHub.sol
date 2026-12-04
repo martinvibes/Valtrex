@@ -700,11 +700,17 @@ contract ValtrexHub is AbstractReactive {
             // A paused, cancelled or switched-off job asked not to be run any more.
             if (attempts >= maxAttempts || !d.retryable || !j.active) {
                 _close(dispatchId, d.openIndex, d.retryable, j);
-                if (j.dirty) j.dirty = false;
                 unchecked {
                     j.stats.abandoned += 1;
                 }
                 emit DispatchAbandoned(jobId, dispatchId, attempts);
+                // An event that arrived while this check was in flight still deserves its own check.
+                if (j.dirty) {
+                    j.dirty = false;
+                    if (j.active && j.balance >= minJobBalance) {
+                        _dispatchCheck(jobId, j, CAUSE_FOLLOW_UP, block.chainid, 0);
+                    }
+                }
             } else {
                 d.attempts = attempts + 1;
                 d.lastBlock = uint64(block.number);
