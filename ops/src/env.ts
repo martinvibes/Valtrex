@@ -139,6 +139,8 @@ export type State = {
       logCounter?: Deployed;
       watchListTx?: Hex;
       monitorFundedTx?: Hex;
+      /** An identical monitor driven by a plain polling keeper, used only to measure a baseline. */
+      controlMonitor?: Deployed;
     }
   >;
   jobs: Record<string, JobRecord>;

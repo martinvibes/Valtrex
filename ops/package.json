@@ -8,6 +8,7 @@
     "health": "tsx src/health.ts",
     "loops": "tsx src/loops.ts",
     "scenario": "tsx src/scenario.ts",
+    "baseline": "tsx src/baseline.ts",
     "report": "tsx src/report.ts",
     "relay": "tsx src/relay.ts",
     "abi": "tsx src/export-abi.ts",

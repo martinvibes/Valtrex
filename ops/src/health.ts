@@ -64,7 +64,7 @@ async function main() {
       kind: job.perLog ? "one run per log" : job.heartbeat ? `every ${job.heartbeat} ticks` : "on event",
       target: job.target,
       balance: job.balance,
-      inFlight: job.pending,
+      inFlight: job.inflight,
       stats,
       meanRoundTripBlocks: answered ? Number(stats.totalRoundTripBlocks) / answered : null,
     });
