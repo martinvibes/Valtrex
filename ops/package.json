@@ -1,0 +1,21 @@
+{
+  "name": "valtrex-ops",
+  "private": true,
+  "type": "module",
+  "description": "Deployment, loop generation, measurement and health checks for Valtrex",
+  "scripts": {
+    "deploy": "tsx src/deploy.ts",
+    "loops": "tsx src/loops.ts",
+    "health": "tsx src/health.ts",
+    "abi": "tsx src/export-abi.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "viem": "^2.21.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}
