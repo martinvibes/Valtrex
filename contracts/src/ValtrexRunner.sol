@@ -81,6 +81,13 @@ contract ValtrexRunner is AbstractCallback, IValtrexRunner {
         );
     }
 
+    /// @notice Pays whatever the runner owes Reactive's callback proxy. Anyone may call it.
+    /// @dev The proxy stops delivering callbacks to a contract in debt. After the runner has been
+    ///      refilled, this is what starts it again.
+    function coverDebt() external {
+        _coverDebt();
+    }
+
     /// @notice Deploys a job's forwarder ahead of its first run. Anyone may call this; it is optional.
     function deployForwarder(uint256 jobId) external returns (address forwarder) {
         forwarder = forwarderOf(jobId);

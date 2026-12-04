@@ -868,6 +868,70 @@ contract ValtrexHubTest is ReactiveTest {
         hub.setLimits(20, 5, 0.1 ether, 1001); // a margin above 100%
     }
 
+    /// The owner tunes these, and jobs live with the result. Each has a range it cannot leave.
+    function test_ownerCannotSetLimitsThatWouldStrandOrOverchargeJobs() public {
+        vm.expectRevert(ValtrexHub.InvalidLimits.selector);
+        hub.setLimits(10_001, 5, 0.1 ether, 100); // unanswered checks would sit open, and keep the timer on, for hours
+        vm.expectRevert(ValtrexHub.InvalidLimits.selector);
+        hub.setLimits(20, 11, 0.1 ether, 100); // every lost check would be paid for eleven times over
+        vm.expectRevert(ValtrexHub.InvalidLimits.selector);
+        hub.setLimits(20, 5, 0.01 ether - 1, 100); // a floor too low to pay for switching a job off
+        vm.expectRevert(ValtrexHub.InvalidLimits.selector);
+        hub.setLimits(20, 5, 10 ether + 1, 100); // a floor that would switch off every job there is
+
+        hub.setLimits(1, 1, 0.01 ether, 0);
+        hub.setLimits(10_000, 10, 10 ether, 1000);
+        assertEq(hub.retryAfterBlocks(), 10_000);
+        assertEq(hub.maxAttempts(), 10);
+        assertEq(hub.minJobBalance(), 10 ether);
+        assertEq(hub.premiumPerMille(), 1000);
+    }
+
+    /// Reactive stops serving a contract that owes it. Once the hub has been refilled, anyone can make
+    /// it settle and start it again.
+    function test_anyoneCanMakeTheHubSettleWhatItOwesReactive() public {
+        vm.txGasPrice(100 gwei);
+        vm.fee(100 gwei);
+        ValtrexHub.JobParams memory p;
+        p.chainId = BASE;
+        p.target = address(monitor);
+        p.heartbeat = 5;
+        hub.registerJob{ value: 1 ether }(p);
+        vm.deal(address(hub), 0); // stands in for the hub having run dry
+
+        vm.roll((block.number / 10 + 1) * 10);
+        _emitCron(block.number);
+        _react(FeeMode.Metered);
+        uint256 owed = IPayable(payable(OmniConstants.SYSTEM_ADDR)).debt(address(hub));
+        assertGt(owed, 0, "the tick should have been charged to a hub that could not pay");
+
+        vm.deal(address(hub), 1 ether);
+        vm.prank(carol);
+        hub.coverDebt();
+        assertEq(IPayable(payable(OmniConstants.SYSTEM_ADDR)).debt(address(hub)), 0);
+        assertEq(address(hub).balance, 1 ether - owed);
+    }
+
+    /// The same on the destination chain: the callback proxy does not deliver to a runner that owes it.
+    function test_anyoneCanMakeTheRunnerSettleWhatItOwesTheCallbackProxy() public {
+        vm.txGasPrice(100 gwei);
+        vm.fee(100 gwei);
+        IPayable proxy = IPayable(payable(_getCallbackProxy(BASE)));
+        _registerMonitorJob();
+        assertEq(address(runner).balance, 0, "a runner nobody has funded");
+
+        _spend(alice, 9 ether);
+        _react(FeeMode.Metered);
+        uint256 owed = proxy.debt(address(runner));
+        assertGt(owed, 0, "the callback should have been charged to a runner that could not pay");
+
+        vm.deal(address(runner), 1 ether);
+        vm.prank(carol);
+        runner.coverDebt();
+        assertEq(proxy.debt(address(runner)), 0);
+        assertEq(address(runner).balance, 1 ether - owed);
+    }
+
     // ================================================== more registration
 
     function test_registrationRejectsOversizedCheckData() public {

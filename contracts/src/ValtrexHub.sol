@@ -357,11 +357,20 @@ contract ValtrexHub is AbstractReactive {
         emit RunnerSet(chainId, runner);
     }
 
+    /// @notice Tunes retries and billing. Every value has a fixed range, so that no setting can strand
+    ///         the jobs already registered or charge them without limit.
+    /// @param retryAfterBlocks_ 1 to 10,000 Reactive blocks.
+    /// @param maxAttempts_ 1 to 10 requests per dispatch.
+    /// @param minJobBalance_ 0.01 to 10 REACT.
+    /// @param premiumPerMille_ 0 to 1000 (no margin, up to double the measured cost).
     function setLimits(uint32 retryAfterBlocks_, uint8 maxAttempts_, uint128 minJobBalance_, uint16 premiumPerMille_)
         external
         onlyOwner
     {
-        if (retryAfterBlocks_ == 0 || maxAttempts_ == 0 || premiumPerMille_ > 1000) revert InvalidLimits();
+        if (
+            retryAfterBlocks_ == 0 || retryAfterBlocks_ > 10_000 || maxAttempts_ == 0 || maxAttempts_ > 10
+                || minJobBalance_ < 0.01 ether || minJobBalance_ > 10 ether || premiumPerMille_ > 1000
+        ) revert InvalidLimits();
         retryAfterBlocks = retryAfterBlocks_;
         maxAttempts = maxAttempts_;
         minJobBalance = minJobBalance_;
@@ -385,6 +394,13 @@ contract ValtrexHub is AbstractReactive {
         if (amount > treasury()) revert InsufficientFunding();
         _pay(to, amount);
         emit TreasuryWithdrawn(to, amount);
+    }
+
+    /// @notice Pays whatever the hub owes Reactive's system contract. Anyone may call it.
+    /// @dev Reactive stops delivering events to a contract in debt. After the hub has been refilled,
+    ///      this is what starts it again.
+    function coverDebt() external {
+        _coverDebt();
     }
 
     // ------------------------------------------------------------- job owner
