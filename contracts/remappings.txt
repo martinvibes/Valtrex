@@ -1,0 +1,6 @@
+forge-std/=lib/forge-std/src/
+@reactive/src/=lib/reactive-lib-omni/src/
+reactive-test-lib/=lib/reactive-test-lib/src/
+@system/=lib/reactive-test-lib/lib/system-smart-contracts/src/
+@chainlink/=src/vendor/chainlink-contracts-1.4.0/src/v0.8/
+@openzeppelin/contracts/=src/vendor/chainlink-contracts-1.4.0/src/v0.8/vendor/openzeppelin-solidity/v4.8.3/contracts/

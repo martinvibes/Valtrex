@@ -1,0 +1,24 @@
+{
+  "package": "@chainlink/contracts",
+  "version": "1.4.0",
+  "tarballSha256": "ce1c6b2fea3f4fa07d1a23d53f0b9582c2adb99226d9201a33ee49e93810ddd3",
+  "note": "Copied byte-for-byte from the published npm package. Regenerate or verify with tools/vendor-chainlink.mjs.",
+  "files": {
+    "src/v0.8/automation/interfaces/AutomationCompatibleInterface.sol": "0d3e0de0647e8c4b9bb8d54d44fe11ed026642dc6f6729aa635912682b0d077d",
+    "src/v0.8/automation/interfaces/ILogAutomation.sol": "5311ad4639e9b053f6cacd53943c436ca1f3bd66b255e1b988ab2802fbd60d6c",
+    "src/v0.8/automation/interfaces/KeeperCompatibleInterface.sol": "4e524cf918c082e0def08a2dd8548e9b8fc3803b1dd50cf24094b9ddbe165f28",
+    "src/v0.8/automation/testhelpers/LogUpkeepCounter.sol": "3b1e44893113737075ff22eb9058742900a53cf4a2ec0c372d56e11bcedc12e2",
+    "src/v0.8/automation/testhelpers/UpkeepCounter.sol": "10c4d1267bfa98004e266f22317ce6683a9162ecc4faeef170aafc0caefd8a39",
+    "src/v0.8/automation/upkeeps/ERC20BalanceMonitor.sol": "ab73e2f434c830767ef9f906abea758f58958b1480751133ec3a764140f1cf30",
+    "src/v0.8/automation/upkeeps/EthBalanceMonitor.sol": "2f216d976ddb149018ded37b5c8ff857e0e26615dab68478145f14f120b54128",
+    "src/v0.8/shared/access/ConfirmedOwner.sol": "cfd38ea9f2f06cc1570cbb98565964dbcb50f313345c6f1a3f6fae15c3ff61cf",
+    "src/v0.8/shared/access/ConfirmedOwnerWithProposal.sol": "f00a24004afb0dfa0b2608814747683346c5aef216e090bf3f5dac30ddf58741",
+    "src/v0.8/shared/interfaces/IOwnable.sol": "2594a249d2736701f12134534377593bbd79abbc01b160692badaa9434760e2e",
+    "src/v0.8/vendor/openzeppelin-solidity/v4.8.3/contracts/security/Pausable.sol": "35ec406ad13b019594501f0b8f0d4870bcccf2a6bd0a0dc22692b52cf939b2ac",
+    "src/v0.8/vendor/openzeppelin-solidity/v4.8.3/contracts/token/ERC20/IERC20.sol": "9474ebde55ed9887a99b7ae9f3b542cb1ee05de0cd88a638968e77f7fe90f4c6",
+    "src/v0.8/vendor/openzeppelin-solidity/v4.8.3/contracts/token/ERC20/extensions/draft-IERC20Permit.sol": "24b94a651c14ed489d90e6a88871f06f66cdc66f9a98560aaef2022050824c52",
+    "src/v0.8/vendor/openzeppelin-solidity/v4.8.3/contracts/token/ERC20/utils/SafeERC20.sol": "6cff66a0b6e8d6a82372873fa518705c4f57900062ff60907c64749efe83bf64",
+    "src/v0.8/vendor/openzeppelin-solidity/v4.8.3/contracts/utils/Address.sol": "11fb1ca74d0633640d74762676f18cea826bd154fc3787ba1af4e2da41697836",
+    "src/v0.8/vendor/openzeppelin-solidity/v4.8.3/contracts/utils/Context.sol": "90632b68cbf4b54e4301b22a8e1389147bf9156c25c5f4d5adeccf76ea945cc3"
+  }
+}
