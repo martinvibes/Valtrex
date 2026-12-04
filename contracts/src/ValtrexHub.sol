@@ -595,6 +595,7 @@ contract ValtrexHub is AbstractReactive {
         }
 
         uint256 open = _openCount;
+        uint256 beats = _beatJobs.length;
         if (open != 0) {
             // Copy the ids first: closing a dispatch reorders the open list.
             uint256 scan = open < MAX_WATCHED_PER_TICK ? open : MAX_WATCHED_PER_TICK;
@@ -603,9 +604,11 @@ contract ValtrexHub is AbstractReactive {
             for (uint256 k = 0; k < scan; ++k) {
                 ids[k] = _openAt[(cursor + k) % open];
             }
-            // Retries may use at most half of the gas, so they cannot starve the heartbeats below.
-            uint256 stopBelow = gasleft() / 2;
-            if (stopBelow < TICK_ITEM_GAS + TICK_TAIL_GAS) stopBelow = TICK_ITEM_GAS + TICK_TAIL_GAS;
+            // A retry starts only if, after its worst case, the billing pass still fits. When heartbeat
+            // jobs are waiting as well, retries also leave them half of what this tick can spend.
+            uint256 stopBelow = TICK_ITEM_GAS + TICK_TAIL_GAS;
+            uint256 gasNow = gasleft();
+            if (beats != 0 && gasNow > TICK_TAIL_GAS) stopBelow += (gasNow - TICK_TAIL_GAS) / 2;
             uint256 done = 0;
             while (done < scan && gasleft() >= stopBelow) {
                 _watch(ids[done], tab);
@@ -615,7 +618,6 @@ contract ValtrexHub is AbstractReactive {
             _watchCursor = uint32(cursor + done);
         }
 
-        uint256 beats = _beatJobs.length;
         if (beats != 0) {
             uint256 scan = beats < MAX_BEATS_PER_TICK ? beats : MAX_BEATS_PER_TICK;
             uint256 cursor = _beatCursor % beats;

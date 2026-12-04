@@ -1280,7 +1280,20 @@ contract ValtrexHubTest is ReactiveTest {
         tick.topic1 = block.number;
         tick.opCode = 2;
 
-        for (uint256 i = 0; i < 10; ++i) {
+        assertTrue(_reactCold(tick), "react() ran out of gas on a busy tick");
+        // Even the very first, most overloaded tick must split its gas: retries may not starve heartbeats.
+        uint256 retried;
+        uint256 beaten;
+        for (uint256 id = 1; id <= 12; ++id) {
+            if (hub.getDispatch(id).attempts == 2) ++retried;
+        }
+        for (uint256 id = 13; id <= 24; ++id) {
+            beaten += hub.getStats(id).dispatched;
+        }
+        assertGt(retried, 0, "the first tick retried nothing");
+        assertGt(beaten, 0, "retries used the whole tick and no heartbeat job was checked");
+
+        for (uint256 i = 1; i < 10; ++i) {
             assertTrue(_reactCold(tick), "react() ran out of gas on a busy tick");
         }
         assertEq(hub.ticks(), 10);
