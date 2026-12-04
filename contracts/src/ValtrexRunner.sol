@@ -6,6 +6,7 @@ import { IPayable } from "@reactive/src/interfaces/IPayable.sol";
 
 import { UpkeepForwarder } from "./UpkeepForwarder.sol";
 import { IUpkeep, ILogUpkeep, Log } from "./interfaces/AutomationTypes.sol";
+import { IValtrexRunner } from "./interfaces/IValtrexRunner.sol";
 
 /// @title ValtrexRunner
 /// @notice Destination-chain half of Valtrex. Receives a callback from the hub on Reactive Network and
@@ -18,7 +19,7 @@ import { IUpkeep, ILogUpkeep, Log } from "./interfaces/AutomationTypes.sol";
 ///         repeat delivery only re-emits the original acknowledgement.
 ///      3. Chainlink ran checks as off-chain simulations. Here the check runs on-chain inside a call
 ///         that always reverts, which gives the same guarantee: a check can never change state.
-contract ValtrexRunner is AbstractCallback {
+contract ValtrexRunner is AbstractCallback, IValtrexRunner {
     uint8 public constant OUTCOME_PERFORMED = 1;
     uint8 public constant OUTCOME_NOT_NEEDED = 2;
     uint8 public constant OUTCOME_CHECK_FAILED = 3;
@@ -28,10 +29,6 @@ contract ValtrexRunner is AbstractCallback {
     uint256 private constant MAX_CHECK_RETURN_BYTES = 8192;
     /// @dev Gas held back so the outcome can always be stored and acknowledged.
     uint256 private constant FINALIZE_GAS = 60_000;
-
-    /// @notice Emitted once per delivered callback. The hub subscribes to this as its acknowledgement.
-    /// @param replay True when this dispatch had already been executed and nothing was run again.
-    event UpkeepExecuted(uint256 indexed jobId, uint256 indexed dispatchId, uint8 outcome, bool replay, uint256 gasUsed);
 
     /// @dev Carries a simulated check's answer out of the call that is rolled back.
     error SimulationResult(bool upkeepNeeded, bytes performData);
@@ -46,14 +43,7 @@ contract ValtrexRunner is AbstractCallback {
     /// @param hub_ The ValtrexHub on Reactive Network allowed to drive this runner.
     constructor(IPayable callbackProxy_, address hub_) payable AbstractCallback(callbackProxy_, hub_) { }
 
-    /// @notice Entry point for callbacks from the hub.
-    /// @param hub_ Filled in by Reactive with the address of the reactive contract that asked for this callback.
-    /// @param jobId The hub's job. Decides which forwarder performs the upkeep.
-    /// @param dispatchId Unique per attempt-group on the hub; the idempotency key.
-    /// @param target The upkeep contract.
-    /// @param checkData Passed to the upkeep's check unchanged, as registered.
-    /// @param trigger Empty for a custom-logic upkeep (`checkUpkeep`). For a log-trigger upkeep, the
-    ///        ABI-encoded origin `Log`, which is handed to `checkLog`.
+    /// @inheritdoc IValtrexRunner
     function execute(
         address hub_,
         uint256 jobId,
