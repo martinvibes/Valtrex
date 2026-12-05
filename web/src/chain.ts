@@ -1,5 +1,5 @@
 import { createPublicClient, createWalletClient, custom, defineChain, http, parseEventLogs, type Address, type Chain, type Hex, type Log } from "viem";
-import { deployed, dest, DEST_CHAIN_ID, isRehearsal } from "./data";
+import { bundle, deployed, dest, DEST_CHAIN_ID, isRehearsal } from "./data";
 import { hubAbi, runnerAbi } from "./generated/abi";
 import { chainName, LASNA_ID, LASNA_NAME } from "./links";
 
@@ -161,10 +161,43 @@ const hash = (v: bigint): Hex | null => (v === 0n ? null : (`0x${v.toString(16).
 /** Lasna's public RPC serves at most this many blocks of logs per request. */
 const PAGE = 9_000n;
 
+/** How far back the feed will walk in all: about two weeks of Reactive blocks. */
+const MAX_PAGES = 120;
+
 export class Feed {
   rows = new Map<bigint, FeedRow>();
   private scannedTo = 0n;
   private scannedFrom = 0n;
+  private pages = 0;
+
+  constructor() {
+    // The loops recorded as evidence are listed whatever their age: the hub forgets a dispatch once it
+    // is settled, and walking the chain back to them takes longer every day.
+    for (const l of bundle.loops?.loops ?? []) {
+      const t = l.trace;
+      const first = t?.attempts[0];
+      if (!HUB || !t || !first) continue;
+      const id = BigInt(t.dispatchId);
+      this.rows.set(id, {
+        dispatchId: id,
+        jobId: BigInt(t.jobId),
+        cause: first.cause,
+        attempts: t.attempts.length,
+        originChainId: l.origin.chainId,
+        originTx: l.origin.txHash,
+        reactionTx: first.txHash,
+        reactionBlock: BigInt(first.block),
+        settledTx: t.settled?.txHash ?? t.abandoned?.txHash,
+        settledBlock: t.settled ? BigInt(t.settled.block) : undefined,
+        outcome: t.settled?.outcome ?? (t.abandoned ? "abandoned" : undefined),
+        roundTripBlocks: t.settled?.roundTripBlocks,
+        destinationChainId: DEST_CHAIN_ID,
+        destinationTx: t.callback?.txHash ?? t.settled?.destinationTxHashReported ?? null,
+        gasUsed: t.callback ? BigInt(t.callback.gasUsed) : undefined,
+        abandoned: !!t.abandoned,
+      });
+    }
+  }
 
   private absorb(logs: Log[]) {
     for (const ev of parseEventLogs({ abi: hubAbi, logs })) {
@@ -208,32 +241,30 @@ export class Feed {
     }
   }
 
-  /** First call reads back from the head until `want` dispatches are known; later calls read only what is new. */
-  async refresh(head: bigint, want = 40) {
+  /**
+   * Reads what is new since the last call, then walks a few pages further back. It stops walking once
+   * `want` dispatches are listed, or every dispatch the hub has made (`made`), or the hub's first block.
+   */
+  async refresh(head: bigint, made: bigint, want = 40) {
     if (!HUB) return;
     if (this.scannedTo === 0n) {
-      let to = head;
-      for (let page = 0; page < 14 && to >= HUB_BLOCK && this.rows.size < want; page++) {
-        const from = to - PAGE > HUB_BLOCK ? to - PAGE : HUB_BLOCK;
-        this.absorb(await L.getLogs({ address: HUB, fromBlock: from, toBlock: to }));
-        this.scannedFrom = from;
-        if (from === HUB_BLOCK) break;
-        to = from - 1n;
-      }
       this.scannedTo = head;
+      this.scannedFrom = head + 1n;
     } else if (head > this.scannedTo) {
       this.absorb(await L.getLogs({ address: HUB, fromBlock: this.scannedTo + 1n, toBlock: head }));
       this.scannedTo = head;
+    }
+    const enough = () => BigInt(this.rows.size) >= (made < BigInt(want) ? made : BigInt(want));
+    for (let page = 0; page < 6 && this.pages < MAX_PAGES && this.scannedFrom > HUB_BLOCK && !enough(); page++, this.pages++) {
+      const to = this.scannedFrom - 1n;
+      const from = to - PAGE > HUB_BLOCK ? to - PAGE : HUB_BLOCK;
+      this.absorb(await L.getLogs({ address: HUB, fromBlock: from, toBlock: to }));
+      this.scannedFrom = from;
     }
   }
 
   list(): FeedRow[] {
     return [...this.rows.values()].sort((a, b) => (a.dispatchId < b.dispatchId ? 1 : -1));
-  }
-
-  /** Whether the feed reaches all the way back to the hub's first block. */
-  get complete() {
-    return this.scannedFrom === HUB_BLOCK;
   }
 }
 

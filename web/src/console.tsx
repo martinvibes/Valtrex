@@ -15,17 +15,15 @@ const react = (wei: bigint, digits = 4) => Number(formatEther(wei)).toFixed(digi
 function useHub() {
   const [state, setState] = useState<HubState | null>(null);
   const [rows, setRows] = useState<FeedRow[]>([]);
-  const [complete, setComplete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const feed = useRef(new Feed());
 
   const refresh = useCallback(async () => {
     try {
       const s = await readHub();
-      await feed.current.refresh(s.head);
+      await feed.current.refresh(s.head, s.dispatchCount);
       setState(s);
       setRows(feed.current.list());
-      setComplete(feed.current.complete);
       setError(null);
     } catch (e) {
       setError(errorText(e));
@@ -47,7 +45,7 @@ function useHub() {
     };
   }, [refresh]);
 
-  return { state, rows, complete, error, refresh };
+  return { state, rows, error, refresh };
 }
 
 function useWallet() {
@@ -255,7 +253,8 @@ function Jobs({ state, me, onDone }: { state: HubState | null; me: Address | nul
 }
 
 // ------------------------------------------------------------------- feed
-function Loops({ rows, complete, state }: { rows: FeedRow[]; complete: boolean; state: HubState | null }) {
+function Loops({ rows, state }: { rows: FeedRow[]; state: HubState | null }) {
+  const all = !!state && BigInt(rows.length) >= state.dispatchCount;
   const longest = Math.max(1, ...rows.map((r) => r.roundTripBlocks ?? 0));
   return (
     <section className="console-section" id="loops">
@@ -319,7 +318,8 @@ function Loops({ rows, complete, state }: { rows: FeedRow[]; complete: boolean; 
             </table>
           </div>
           <p className="fine under">
-            Read straight from the hub's events on Reactive{complete ? ", back to its first block" : ", most recent first"}. Updates every five seconds.
+            {all ? "Every dispatch the hub has made, read from its events on Reactive." : "Read from the hub's events on Reactive, most recent first; the loops recorded as evidence are listed whatever their age."} Updates every
+            five seconds.
           </p>
         </>
       )}
@@ -583,7 +583,7 @@ function Register({ state, me, openWallet, walletError, onDone }: { state: HubSt
 
 // ------------------------------------------------------------------- page
 function Console() {
-  const { state, rows, complete, error, refresh } = useHub();
+  const { state, rows, error, refresh } = useHub();
   const { address, error: walletError, open } = useWallet();
   // A link such as /console/#try arrives before the sections have their height, so go there once the hub has been read.
   const jumped = useRef(false);
@@ -624,7 +624,7 @@ function Console() {
           <>
             <Status state={state} error={error} />
             <Jobs state={state} me={address} onDone={refresh} />
-            <Loops rows={rows} complete={complete} state={state} />
+            <Loops rows={rows} state={state} />
             <TryIt state={state} rows={rows} me={address} openWallet={open} walletError={walletError} onDone={refresh} />
             <Register state={state} me={address} openWallet={open} walletError={walletError} onDone={refresh} />
           </>
