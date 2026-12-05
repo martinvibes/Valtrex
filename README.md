@@ -9,6 +9,8 @@ unmodified. There is no bot to host and no off-chain workflow to write, and the 
 - **Try it from your own wallet in about three minutes:** <https://valtrex-reactive.vercel.app/console/#try>
 - Built for the Reactive Omni Buildathon, "Set It and Forget It" track.
 
+[![The Valtrex site: same upkeep, no keeper bot, Reactive runs it](docs/site.png)](https://valtrex-reactive.vercel.app/)
+
 <!-- evidence:start -->
 ## Deployed and measured
 
@@ -51,6 +53,8 @@ with a browser wallet holding about 0.004 Base Sepolia ETH and follow "Try it yo
 3. **Send the event.** A zero-value WETH call from your wallet. The page follows the loop live: your event, the
    hub's reaction on Reactive, the callback that performs the upkeep, the settlement, each with its transaction.
 4. **Cancel.** The unspent balance comes back to your wallet. One loop costs about 0.05 lREACT.
+
+[![The console reading the deployed hub: jobs, balances and recent loops](docs/console.png)](https://valtrex-reactive.vercel.app/console/)
 
 **With your own upkeep,** use the form under it ("Register your own upkeep"), or the calls in
 [Register your own upkeep](#register-your-own-upkeep) below. The form asks the contract itself whether it answers
