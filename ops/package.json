@@ -6,6 +6,7 @@
   "scripts": {
     "deploy": "tsx src/deploy.ts",
     "health": "tsx src/health.ts",
+    "treasury": "tsx src/treasury.ts",
     "loops": "tsx src/loops.ts",
     "scenario": "tsx src/scenario.ts",
     "baseline": "tsx src/baseline.ts",

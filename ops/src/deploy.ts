@@ -5,7 +5,7 @@
 //   npm run deploy                              do it
 //   npm run deploy -- --defer-runner-funding    leave the runner unfunded (used by the retry scenario)
 
-import { formatEther, parseEther, parseEventLogs, type Address } from "viem";
+import { formatEther, formatGwei, parseEther, parseEventLogs, parseGwei, type Address } from "viem";
 import { erc20Abi, faucetAbi, payableBridgeAbi, TRANSFER_TOPIC } from "./abis.js";
 import {
   account,
@@ -33,18 +33,29 @@ const cron = process.env.CRON ?? "10";
 const cronTopic = CRON_TOPICS[cron];
 if (cronTopic === undefined) throw new Error(`CRON must be one of ${Object.keys(CRON_TOPICS).join(", ")}`);
 
+// Every amount can be set from the environment. The defaults are the smallest run that still shows
+// everything: about 0.01 ETH on the destination chain in total, 0.009 of it turned into 0.9 lREACT.
 const amount = {
-  /** lREACT the deployer should hold on Lasna before deploying. */
-  targetReact: parseEther(process.env.TARGET_REACT ?? "5"),
-  hubSeed: parseEther(process.env.HUB_SEED ?? "0.3"),
-  runnerFund: parseEther(process.env.RUNNER_FUND ?? "0.002"),
-  monitorJob: parseEther(process.env.MONITOR_JOB_FUND ?? "2"),
+  /** lREACT the deployer should hold on Lasna before deploying. The faucet gives 100 lREACT per ETH. */
+  targetReact: parseEther(process.env.TARGET_REACT ?? "0.9"),
+  hubSeed: parseEther(process.env.HUB_SEED ?? "0.01"),
+  /** ETH prepaid to Reactive's callback proxy for the runner. One callback costs about a millionth of an ETH. */
+  runnerFund: parseEther(process.env.RUNNER_FUND ?? "0.0003"),
+  monitorJob: parseEther(process.env.MONITOR_JOB_FUND ?? "0.2"),
+  /** The hub's floor for a job's balance, and what a job pays per unit of destination gas. */
+  minJobBalance: parseEther(process.env.MIN_JOB_BALANCE ?? "0.02"),
+  callbackGasPrice: parseGwei(process.env.CALLBACK_GAS_PRICE_GWEI ?? "1"),
   /** The demo wallet is kept at or above `min` WETH by topping it up to `level`. */
-  min: parseEther("0.001"),
-  level: parseEther("0.002"),
+  min: parseEther(process.env.WATCH_MIN ?? "0.00001"),
+  level: parseEther(process.env.WATCH_LEVEL ?? "0.00002"),
   /** Left on the destination chain for gas after everything else. */
-  gasReserve: parseEther("0.003"),
+  gasReserve: parseEther(process.env.DEST_GAS_RESERVE ?? "0.0003"),
 };
+
+/** Gas each Lasna step took when rehearsed on a fork. Only used to print the plan. */
+const LASNA_GAS = { hub: 4_750_000n, setRunner: 60_000n, setLimits: 40_000n, setCallbackGasPrice: 50_000n, registerJob: 380_000n };
+/** What one loop was charged to its job in rehearsal, in lREACT. */
+const LOOP_CHARGE = parseEther("0.045");
 
 const me = account().address;
 const L = { read: reader(lasna), write: signer(lasna) };
@@ -66,16 +77,53 @@ async function main() {
   console.log(`  ${dest.chain.name}: ${formatEther(ethBal)} ETH`);
 
   // ------------------------------------------------------------ 1. lREACT
-  const reactShort = state.hub ? 0n : reactBal >= amount.targetReact ? 0n : amount.targetReact - reactBal;
+  // A faucet request that was sent but not yet seen on Lasna is waited for, never sent twice.
+  const pending = state.faucet && !state.faucet.arrived ? state.faucet : undefined;
+  const reactShort = state.hub || pending ? 0n : reactBal >= amount.targetReact ? 0n : amount.targetReact - reactBal;
   const faucetEth = reactShort / 100n;
-  const destNeeds =
-    faucetEth + (d.runnerFunded || deferRunnerFunding ? 0n : amount.runnerFund) + (d.monitorFundedTx ? 0n : amount.level * 2n) + amount.gasReserve;
-  console.log(`\nPlan`);
-  console.log(`  lREACT still needed on Lasna: ${formatEther(reactShort)} (= ${formatEther(faucetEth)} ETH through the faucet)`);
-  console.log(`  ETH needed on ${dest.chain.name}: about ${formatEther(destNeeds)}`);
+  const destSteps: [string, bigint][] = [
+    [`faucet: ${formatEther(faucetEth)} ETH becomes ${formatEther(reactShort)} lREACT on Lasna`, faucetEth],
+    ["prepaid callback fees for the runner", d.runnerFunded || deferRunnerFunding ? 0n : amount.runnerFund],
+    ["WETH for the demo wallet and the monitor", d.monitorFundedTx ? 0n : amount.level * 2n],
+    ["gas for the deployments and the demo's transfers", amount.gasReserve],
+  ];
+  const destNeeds = destSteps.reduce((sum, [, v]) => sum + v, 0n);
+
+  const [lasnaGasPrice, destGasPrice] = await Promise.all([L.read.getGasPrice(), D.read.getGasPrice()]);
+  const gasCost = (gas: bigint) => gas * lasnaGasPrice;
+  const lasnaSteps: [string, bigint][] = [
+    [`deploy ValtrexHub (about ${LASNA_GAS.hub.toLocaleString()} gas)`, state.hub ? 0n : gasCost(LASNA_GAS.hub)],
+    ["treasury seed sent with it", state.hub ? 0n : amount.hubSeed],
+    ["setRunner, setLimits, setCallbackGasPrice", d.runnerRegistered ? 0n : gasCost(LASNA_GAS.setRunner + LASNA_GAS.setLimits + LASNA_GAS.setCallbackGasPrice)],
+    ["registerJob for the monitor (gas)", state.jobs.monitor ? 0n : gasCost(LASNA_GAS.registerJob)],
+    ["the monitor job's balance", state.jobs.monitor ? 0n : amount.monitorJob],
+  ];
+  const lasnaNeeds = lasnaSteps.reduce((sum, [, v]) => sum + v, 0n);
+  const reactAfterFaucet = reactBal + reactShort + (pending ? BigInt(pending.eth) * 100n : 0n);
+
+  const row = (label: string, value: bigint, unit: string) => console.log(`  ${label.padEnd(58)} ${formatEther(value).padStart(10)} ${unit}`);
+  console.log(`\nPlan on ${dest.chain.name} (gas price ${formatGwei(destGasPrice)} gwei)`);
+  for (const [label, value] of destSteps) if (value > 0n) row(label, value, "ETH");
+  row("total", destNeeds, "ETH");
+  console.log(`\nPlan on ${lasna.name} (gas price ${formatGwei(lasnaGasPrice)} gwei)`);
+  for (const [label, value] of lasnaSteps) if (value > 0n) row(label, value, "lREACT");
+  row("total", lasnaNeeds, "lREACT");
+  if (reactAfterFaucet >= lasnaNeeds) {
+    const spare = reactAfterFaucet - lasnaNeeds;
+    const floorRoom = amount.monitorJob > amount.minJobBalance ? (amount.monitorJob - amount.minJobBalance) / LOOP_CHARGE : 0n;
+    row("left in the wallet afterwards, for scenarios", spare, "lREACT");
+    console.log(`  The monitor job's balance covers about ${floorRoom} loops (a loop is charged about ${formatEther(LOOP_CHARGE)} lREACT,`);
+    console.log(`  and the job is switched off below ${formatEther(amount.minJobBalance)}). \`npm run scenario -- crosschain\` needs about 0.16 in the wallet.`);
+  }
+
   if (ethBal < destNeeds) {
     console.log(`\n✗ Not enough ETH on ${dest.chain.name}: have ${formatEther(ethBal)}, need about ${formatEther(destNeeds)}.`);
-    console.log(`  Send testnet ETH to ${me} and run this again.`);
+    console.log(`  Send testnet ETH to ${me} and run this again, or lower TARGET_REACT.`);
+    process.exit(planOnly ? 0 : 1);
+  }
+  if (reactAfterFaucet < lasnaNeeds) {
+    console.log(`\n✗ ${formatEther(reactAfterFaucet)} lREACT will not cover the ${formatEther(lasnaNeeds)} planned on ${lasna.name}.`);
+    console.log(`  Raise TARGET_REACT, or lower MONITOR_JOB_FUND / HUB_SEED.`);
     process.exit(planOnly ? 0 : 1);
   }
   if (planOnly) return;
@@ -84,15 +132,23 @@ async function main() {
     if (!dest.faucet) throw new Error(`${dest.chain.name} has no lREACT faucet; fund ${me} on Lasna another way.`);
     console.log(`\n[1] Getting lREACT: ${formatEther(faucetEth)} ETH to Reactive's faucet`);
     const hash = await D.write.writeContract({ address: dest.faucet, abi: faucetAbi, functionName: "request", args: [me], value: faucetEth });
+    state.faucet = { txHash: hash, eth: faucetEth.toString(), lasnaBefore: reactBal.toString() };
+    saveState(state);
     await mined(dest.chain, hash, "faucet request");
-    const want = reactBal + (reactShort * 9n) / 10n;
+  }
+  if (state.faucet && !state.faucet.arrived) {
+    // Nothing is deployed until the lREACT is really there: everything after this point spends it.
+    const want = BigInt(state.faucet.lasnaBefore) + (BigInt(state.faucet.eth) * 100n * 9n) / 10n;
+    console.log(`  waiting for the lREACT to arrive on ${lasna.name}…`);
     for (let i = 0; ; i++) {
       const now = await L.read.getBalance({ address: me });
       if (now >= want) {
         console.log(`  ✓ ${formatEther(now)} lREACT on Lasna`);
+        state.faucet.arrived = true;
+        saveState(state);
         break;
       }
-      if (i > 120) throw new Error("lREACT did not arrive within 10 minutes. Re-run later; the ETH was sent.");
+      if (i > 180) throw new Error(`The lREACT has not arrived after 15 minutes (faucet request ${state.faucet.txHash}). Run this again later: it will wait, not pay twice.`);
       await sleep(5_000);
     }
   }
@@ -123,6 +179,28 @@ async function main() {
     saveState(state);
   }
 
+  // The hub's defaults suit a funded deployment. A frugal one wants a lower floor, and every
+  // deployment wants jobs to pay for the destination gas their callbacks reserve.
+  const [floorNow, priceNow] = (await Promise.all([
+    L.read.readContract({ address: hub, abi: hubArt.abi, functionName: "minJobBalance" }),
+    L.read.readContract({ address: hub, abi: hubArt.abi, functionName: "callbackGasPrice", args: [BigInt(destId)] }),
+  ])) as [bigint, bigint];
+  if (floorNow !== amount.minJobBalance) {
+    const [retryAfterBlocks, maxAttempts, premium] = (await Promise.all(
+      ["retryAfterBlocks", "maxAttempts", "premiumPerMille"].map((functionName) => L.read.readContract({ address: hub, abi: hubArt.abi, functionName })),
+    )) as [number, number, number];
+    const hash = await L.write.writeContract({ address: hub, abi: hubArt.abi, functionName: "setLimits", args: [retryAfterBlocks, maxAttempts, amount.minJobBalance, premium] });
+    await mined(lasna, hash, `setLimits: a job needs at least ${formatEther(amount.minJobBalance)} lREACT`);
+    d.limitsTx = hash;
+    saveState(state);
+  }
+  if (priceNow !== amount.callbackGasPrice) {
+    const hash = await L.write.writeContract({ address: hub, abi: hubArt.abi, functionName: "setCallbackGasPrice", args: [BigInt(destId), amount.callbackGasPrice] });
+    await mined(lasna, hash, `setCallbackGasPrice: jobs pay ${formatGwei(amount.callbackGasPrice)} gwei of lREACT per unit of gas on ${dest.chain.name}`);
+    d.callbackGasPriceTx = hash;
+    saveState(state);
+  }
+
   if (!d.runnerFunded && !deferRunnerFunding) {
     console.log(`\n[5] Prepaying ${formatEther(amount.runnerFund)} ETH of callback fees for the runner`);
     const hash = await D.write.writeContract({
@@ -138,13 +216,14 @@ async function main() {
   }
 
   // ------------------------------------------------- 4. the demo upkeep
-  const jobCount = (await L.read.readContract({ address: hub, abi: hubArt.abi, functionName: "jobCount" })) as bigint;
   const forwarderOf = async (jobId: bigint) =>
     (await D.read.readContract({ address: runner, abi: runnerArt.abi, functionName: "forwarderOf", args: [jobId] })) as Address;
 
   if (!d.monitor) {
     console.log(`\n[6] Chainlink ERC20BalanceMonitor (unmodified) on ${dest.chain.name}, watching WETH`);
-    d.monitor = await deploy(dest.chain, "ERC20BalanceMonitor", monitorArt, [dest.weth, await forwarderOf(jobCount + 1n), 0n]);
+    // Its "keeper registry" (the one address allowed to perform it) starts as the deployer. The job's
+    // forwarder is authorised further down, once the job exists: a job id is only yours after you have it.
+    d.monitor = await deploy(dest.chain, "ERC20BalanceMonitor", monitorArt, [dest.weth, me, 0n]);
     saveState(state);
   }
   const monitor = d.monitor.address;
@@ -208,7 +287,8 @@ async function main() {
     saveState(state);
   }
 
-  // Chainlink's monitor only lets its "keeper registry" perform it. That must be this job's forwarder.
+  // Chainlink's monitor only lets its "keeper registry" perform it. Now that the job is registered and
+  // its id is known, that becomes this job's forwarder.
   const job = state.jobs.monitor;
   const keeper = (await D.read.readContract({ address: monitor, abi: monitorArt.abi, functionName: "getKeeperRegistryAddress" })) as Address;
   if (keeper.toLowerCase() !== job.forwarder.toLowerCase()) {
@@ -229,7 +309,7 @@ async function main() {
 
   saveState(state);
   console.log(`\nDone. Hub ${hub} on ${lasna.name}; runner ${runner}, monitor ${monitor} on ${dest.chain.name}; job ${job.jobId}.`);
-  console.log(`Next: npm run health, then npm run loops -- 30`);
+  console.log(`Next: npm run health, then npm run loops -- <count>`);
 }
 
 main().catch((e) => {

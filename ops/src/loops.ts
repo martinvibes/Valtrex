@@ -10,7 +10,7 @@
 //
 // Every loop is appended to evidence/<deployment>/loops.json as soon as it finishes.
 
-import { formatEther, type Address, type Hex } from "viem";
+import { formatEther, parseEther, type Address, type Hex } from "viem";
 import { erc20Abi } from "./abis.js";
 import { account, destination, loadState, signer, sleep, txUrl } from "./env.js";
 import { balanceMonitorAbi, hubAbi } from "./generated/abi.js";
@@ -32,6 +32,9 @@ const me = account().address;
 const wallet = signer(dest.chain);
 const jobId = BigInt(job.jobId);
 const monitor = job.target;
+
+/** A loop is not started unless the job holds this much above the hub's floor: what one loop is charged, with margin. */
+const loopReserve = parseEther(process.env.LOOP_RESERVE ?? "0.05");
 
 const wethOf = (who: Address) => c.D.readContract({ address: dest.weth, abi: erc20Abi, functionName: "balanceOf", args: [who] });
 
@@ -63,6 +66,13 @@ async function main() {
     if (balance < min) throw new Error(`The wallet is already below the minimum (${formatEther(balance)} WETH): the last top-up did not happen. Check \`npm run health\`.`);
     const jobNow = await c.L.readContract({ address: c.hub, abi: hubAbi, functionName: "getJob", args: [jobId] });
     if (!jobNow.active) throw new Error(`Job ${jobId} is not active (balance ${formatEther(jobNow.balance)} lREACT). Fund or resume it.`);
+    const floor = await c.L.readContract({ address: c.hub, abi: hubAbi, functionName: "minJobBalance" });
+    if (jobNow.balance < floor + loopReserve) {
+      // Starting a loop the job cannot pay for would only get it switched off part-way through.
+      console.log(`Stopping after ${i - 1} loop${i === 2 ? "" : "s"}: job ${jobId} holds ${formatEther(jobNow.balance)} lREACT, and a loop needs about ${formatEther(loopReserve)} above the floor of ${formatEther(floor)}.`);
+      console.log(`Add to it with fundJob to run more.`);
+      break;
+    }
 
     if (i > 1 && jitterSec > 0) await sleep(Math.random() * jitterSec * 1000);
 
@@ -106,7 +116,7 @@ async function main() {
       },
     };
     file.loops.push(record);
-    run.loops = i;
+    run.loops += 1;
     writeEvidence("loops.json", file);
 
     const took = trace?.callback ? `${trace.callback.timestamp - origin.timestamp}s event→performed` : "";

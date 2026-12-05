@@ -4,7 +4,7 @@
 //   npm run health            print it; exits 1 if something needs attention
 //   npm run health -- --save  also write evidence/<deployment>/health.json
 
-import { formatEther, type Address } from "viem";
+import { formatEther, formatGwei, type Address } from "viem";
 import { erc20Abi, payableBridgeAbi } from "./abis.js";
 import { destination, lasna, loadState, reader, SYSTEM } from "./env.js";
 import { hubAbi } from "./generated/abi.js";
@@ -16,6 +16,8 @@ const state = loadState();
 const c = clients(state, destId);
 const deployer = state.deployer as Address;
 const f = (wei: bigint, unit: string) => `${formatEther(wei)} ${unit}`;
+/** Roughly what one event, callback and acknowledgement are charged to a job, in lREACT. */
+const LOOP_CHARGE = 45_000_000_000_000_000n;
 
 async function main() {
   const hub = { address: c.hub, abi: hubAbi } as const;
@@ -23,7 +25,7 @@ async function main() {
   const [
     deployerReact, deployerEth, deployerWeth,
     hubBalance, treasury, owedToJobs, hubDebt, hubReserve,
-    cronSubscribed, open, dispatches, ticks, retryAfterBlocks, maxAttempts, minJobBalance, premium, jobCount,
+    cronSubscribed, open, dispatches, ticks, retryAfterBlocks, maxAttempts, minJobBalance, premium, callbackGasPrice, jobCount,
     runnerBalance, runnerReserve, runnerDebt, lasnaBlock, destBlock,
   ] = await Promise.all([
     L.getBalance({ address: deployer }),
@@ -42,6 +44,7 @@ async function main() {
     L.readContract({ ...hub, functionName: "maxAttempts" }),
     L.readContract({ ...hub, functionName: "minJobBalance" }),
     L.readContract({ ...hub, functionName: "premiumPerMille" }),
+    L.readContract({ ...hub, functionName: "callbackGasPrice", args: [BigInt(destId)] }),
     L.readContract({ ...hub, functionName: "jobCount" }),
     c.D.getBalance({ address: c.runner }),
     c.D.readContract({ address: dest.callbackProxy, abi: payableBridgeAbi, functionName: "reserves", args: [c.runner] }),
@@ -71,13 +74,13 @@ async function main() {
   }
 
   const problems: string[] = [];
-  if (hubDebt > 0n) problems.push(`the hub owes Reactive ${f(hubDebt, "lREACT")}: it is blacklisted until someone calls depositTo(hub)`);
-  if (runnerDebt > 0n) problems.push(`the runner owes the callback proxy ${f(runnerDebt, "ETH")}: callbacks to it are refused until it is repaid`);
+  if (hubDebt > 0n) problems.push(`the hub owes Reactive ${f(hubDebt, "lREACT")}: it gets no events until it is refilled and someone calls hub.coverDebt()`);
+  if (runnerDebt > 0n) problems.push(`the runner owes the callback proxy ${f(runnerDebt, "ETH")}: callbacks to it are refused until it is refilled and someone calls runner.coverDebt()`);
   if (hubBalance < owedToJobs) problems.push(`the hub holds less than it owes its jobs`);
   if (runnerReserve + runnerBalance === 0n) problems.push(`the runner has nothing left to pay for callbacks`);
   for (const j of jobs) {
     if (j.status === "off") problems.push(`job ${j.id} is switched off (balance ${f(j.balance, "lREACT")})`);
-    if (j.status === "active" && j.balance < minJobBalance * 2n) problems.push(`job ${j.id} is nearly out of funds (${f(j.balance, "lREACT")})`);
+    if (j.status === "active" && j.balance < minJobBalance + LOOP_CHARGE) problems.push(`job ${j.id} cannot pay for another run (${f(j.balance, "lREACT")}; the floor is ${f(minJobBalance, "lREACT")})`);
   }
 
   console.log(`Deployer ${deployer}`);
@@ -87,6 +90,7 @@ async function main() {
   console.log(`  debt to Reactive ${f(hubDebt, "lREACT")} · prepaid with Reactive ${f(hubReserve, "lREACT")}`);
   console.log(`  ${dispatches} dispatches so far, ${open} open · timer ${cronSubscribed ? "ON" : "off"} (${ticks} ticks seen)`);
   console.log(`  retry after ${retryAfterBlocks} blocks, give up after ${maxAttempts} attempts · job floor ${f(minJobBalance, "lREACT")} · premium ${Number(premium) / 10}%`);
+  console.log(`  destination gas on ${c.destChain.name} is charged at ${formatGwei(callbackGasPrice)} gwei of lREACT per unit of a job's gas limit`);
   console.log(`\nRunner ${c.runner} on ${c.destChain.name} (block ${destBlock})`);
   console.log(`  prepaid for callbacks ${f(runnerReserve, "ETH")} · own balance ${f(runnerBalance, "ETH")} · debt ${f(runnerDebt, "ETH")}`);
   console.log(`\nJobs`);

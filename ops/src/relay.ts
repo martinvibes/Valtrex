@@ -181,6 +181,10 @@ async function main() {
   console.log(`Relay for hub ${hub}: Lasna fork from block ${lasnaSeen + 1n}; ${origins.map((o) => `${o.chain.name} fork from block ${o.seen + 1n}`).join("; ")}`);
 
   for (;;) {
+    // Lasna's base fee never moves. A quiet anvil fork would let it decay to nothing, and then
+    // nothing sent here would cost what it costs on the real chain.
+    await L.test.setNextBlockBaseFeePerGas({ baseFeePerGas: LASNA_GAS_PRICE });
+
     // ---- Lasna: subscription changes, callback requests, and the timer
     const lasnaHead = await L.read.getBlockNumber();
     if (lasnaHead > lasnaSeen) {

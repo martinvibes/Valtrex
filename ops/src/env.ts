@@ -48,6 +48,9 @@ export const lasna = defineChain({
   nativeCurrency: { name: "Lasna REACT", symbol: "lREACT", decimals: 18 },
   rpcUrls: { default: { http: [process.env.LASNA_RPC ?? "https://lasna-rpc.rnk.dev/"] } },
   blockExplorers: { default: { name: "Reactscan", url: "https://lasna.reactscan.net" } },
+  // Lasna's base fee is a constant 100 gwei, yet its node suggests a 12 gwei tip on top. The tip buys
+  // nothing (Reactive's own transactions pay none), so these scripts pay exactly the base fee.
+  fees: { baseFeeMultiplier: 1, maxPriorityFeePerGas: 0n },
   testnet: true,
 });
 
@@ -149,12 +152,16 @@ export type JobRecord = { jobId: string; txHash: Hex; block: string; forwarder: 
 export type State = {
   deployer?: Address;
   cron?: string;
+  /** The request for lREACT sent to Reactive's faucet, in wei, and whether it has been seen on Lasna. */
+  faucet?: { txHash: Hex; eth: string; lasnaBefore: string; arrived?: boolean };
   hub?: Deployed;
   destinations: Record<
     string,
     {
       runner?: Deployed;
       runnerRegistered?: Hex;
+      limitsTx?: Hex;
+      callbackGasPriceTx?: Hex;
       runnerFunded?: Hex;
       weth?: Address;
       monitor?: Deployed;

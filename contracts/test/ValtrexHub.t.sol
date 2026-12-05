@@ -1204,6 +1204,25 @@ contract ValtrexHubTest is ReactiveTest {
         assertFalse(hub.cronSubscribed());
     }
 
+    function test_followUpQueuedBehindAnAbandonedCheckIsNotStartedForAPausedJob() public {
+        uint256 jobId = _registerMonitorJob();
+        vm.etch(address(runner), "");
+        _spend(alice, 1 ether);
+        _cycle(); // lost
+        _spend(alice, 1 ether);
+        _cycle();
+        assertTrue(hub.getJob(jobId).dirty);
+
+        hub.pauseJob(jobId);
+        _tick();
+        assertEq(_tick().length, 0, "pausing means: stop running my upkeep");
+
+        assertEq(hub.getStats(jobId).abandoned, 1);
+        assertEq(hub.getStats(jobId).dispatched, 1);
+        assertEq(hub.openDispatchCount(), 0);
+        assertFalse(hub.cronSubscribed());
+    }
+
     function test_premiumIsAddedOnTopOfTheMeasuredCost() public {
         vm.txGasPrice(100 gwei);
         vm.fee(100 gwei);

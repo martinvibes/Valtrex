@@ -136,17 +136,22 @@ async function heartbeat() {
   const startCount = await c.D.readContract({ ...counter, functionName: "counter" });
   const [before, lasnaFrom, destFrom] = await Promise.all([dispatchCount(), c.L.getBlockNumber(), c.D.getBlockNumber()]);
 
-  const { jobId, txHash } = await register("heartbeat", { target: d.counter.address, heartbeat: every, perLog: false, triggers: [] }, parseEther(process.env.HEARTBEAT_FUND ?? "0.5"));
+  const { jobId, txHash } = await register("heartbeat", { target: d.counter.address, heartbeat: every, perLog: false, triggers: [] }, parseEther(process.env.HEARTBEAT_FUND ?? "0.12"));
   const sentAt = Date.now();
   const traces: DispatchTrace[] = [];
   let after = before;
-  for (let i = 1; i <= beats; i++) {
-    const t = await followDispatch(c, { jobId, afterDispatchId: after, lasnaFrom, destFrom, sentAt, onPhase: (p) => console.log(`  beat ${i}: ${p}`) });
-    if (!t?.settled) throw new Error(`beat ${i} did not settle`);
-    traces.push(t);
-    after = BigInt(t.dispatchId);
+  let refundTxs: Hex[] = [];
+  try {
+    for (let i = 1; i <= beats; i++) {
+      const t = await followDispatch(c, { jobId, afterDispatchId: after, lasnaFrom, destFrom, sentAt, onPhase: (p) => console.log(`  beat ${i}: ${p}`) });
+      if (!t?.settled) throw new Error(`beat ${i} did not settle`);
+      traces.push(t);
+      after = BigInt(t.dispatchId);
+    }
+  } finally {
+    // Whatever happened, the job is not left running on a timer that is paid for on every tick.
+    refundTxs = await cancelAndRefund(jobId);
   }
-  const refundTxs = await cancelAndRefund(jobId);
   const endCount = await c.D.readContract({ ...counter, functionName: "counter" });
   const gaps = traces.slice(1).map((t, i) => Number(BigInt(t.attempts[0]!.block) - BigInt(traces[i]!.attempts[0]!.block)));
 
@@ -181,7 +186,7 @@ async function logTrigger() {
   const { jobId, txHash } = await register(
     "log",
     { target: d.logCounter.address, heartbeat: 0, perLog: true, triggers: [{ emitter: d.logCounter.address, topic0: SIG_TRIGGER_0 }, { emitter: d.logCounter.address, topic0: SIG_TRIGGER_1 }] },
-    parseEther(process.env.LOG_FUND ?? "0.4"),
+    parseEther(process.env.LOG_FUND ?? "0.25"),
   );
   txs.push({ label: "register", chainId: lasna.id, txHash });
   await sleep(6_000); // let Reactive pick up the new subscriptions
@@ -194,17 +199,22 @@ async function logTrigger() {
 
   const traces: DispatchTrace[] = [];
   let after = before;
-  for (let i = 1; i <= 2; i++) {
-    const t = await followDispatch(c, { jobId, afterDispatchId: after, lasnaFrom, destFrom: receipt.blockNumber, sentAt, onPhase: (p) => console.log(`  log ${i}: ${p}`) });
-    if (!t?.settled) throw new Error(`run ${i} did not settle`);
-    traces.push(t);
-    after = BigInt(t.dispatchId);
-    txs.push(...traceTxs(`log ${i}`, t));
+  let made = 0n;
+  let refundTxs: Hex[] = [];
+  try {
+    for (let i = 1; i <= 2; i++) {
+      const t = await followDispatch(c, { jobId, afterDispatchId: after, lasnaFrom, destFrom: receipt.blockNumber, sentAt, onPhase: (p) => console.log(`  log ${i}: ${p}`) });
+      if (!t?.settled) throw new Error(`run ${i} did not settle`);
+      traces.push(t);
+      after = BigInt(t.dispatchId);
+      txs.push(...traceTxs(`log ${i}`, t));
+    }
+    await sleep(8_000);
+    made = (await dispatchCount()) - before;
+  } finally {
+    refundTxs = await cancelAndRefund(jobId);
   }
-  await sleep(8_000);
-  const made = (await dispatchCount()) - before;
   const endCount = await c.D.readContract({ ...lc, functionName: "counter" });
-  const refundTxs = await cancelAndRefund(jobId);
 
   save({
     name: "Log-trigger job",
@@ -293,7 +303,7 @@ async function crosschain() {
   console.log(`Origin: ${originChain.name} (${what.replaceAll("`", "")}). Upkeep: UpkeepCounter on ${dest.chain.name}.`);
 
   const startCount = await c.D.readContract({ ...counter, functionName: "counter" });
-  const { jobId, txHash } = await register("crosschain", { target: d.counter.address, heartbeat: 0, perLog: false, triggers: [watched] }, parseEther(process.env.CROSSCHAIN_FUND ?? "0.3"));
+  const { jobId, txHash } = await register("crosschain", { target: d.counter.address, heartbeat: 0, perLog: false, triggers: [watched] }, parseEther(process.env.CROSSCHAIN_FUND ?? "0.08"));
   await sleep(10_000); // let Reactive start watching the new subscription
 
   const [before, lasnaFrom, destFrom] = await Promise.all([dispatchCount(), c.L.getBlockNumber(), c.D.getBlockNumber()]);
@@ -301,10 +311,16 @@ async function crosschain() {
   const originTx = await sendEvent();
   await mined(originChain, originTx, `the watched event on ${originChain.name}`);
 
-  const t = await followDispatch(c, { jobId, afterDispatchId: before, lasnaFrom, destFrom, sentAt, onPhase: (p) => console.log(`  ${p}`) });
-  if (!t?.settled) throw new Error("the dispatch did not settle");
+  let t: DispatchTrace | null = null;
+  let refundTxs: Hex[] = [];
+  try {
+    t = await followDispatch(c, { jobId, afterDispatchId: before, lasnaFrom, destFrom, sentAt, timeoutMs: 180_000, onPhase: (p) => console.log(`  ${p}`) });
+  } finally {
+    // The job's balance comes back whether or not the event was delivered.
+    refundTxs = await cancelAndRefund(jobId);
+  }
+  if (!t?.settled) throw new Error(`the dispatch did not settle (the job was cancelled and refunded; origin transaction ${originTx})`);
   const endCount = await c.D.readContract({ ...counter, functionName: "counter" });
-  const refundTxs = await cancelAndRefund(jobId);
 
   save({
     name: "Event on another chain",
