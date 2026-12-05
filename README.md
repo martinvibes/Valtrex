@@ -119,6 +119,11 @@ authenticating the callback it never reverts: Reactive charges for a failed call
 every failure becomes an outcome in the acknowledgement instead. It deploys each job's
 [`UpkeepForwarder`](contracts/src/UpkeepForwarder.sol) with CREATE2 on first use.
 
+The deployment listed at the top is source-verified on Sourcify with an exact match:
+[hub](https://repo.sourcify.dev/5318007/0x070c48882aF3211Ce13e782A51515A9Dc7163dCD),
+[runner](https://repo.sourcify.dev/84532/0x80Dcb2D2E387bCc303e03b65B006012dD8962ab2), and so are the Chainlink
+upkeeps and job 1's forwarder. `npm run verify` in `ops/` does it.
+
 ## What it runs
 
 The upkeeps used throughout are Chainlink's own, copied byte for byte from `@chainlink/contracts` 1.4.0 into
