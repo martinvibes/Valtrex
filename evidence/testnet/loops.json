@@ -1,0 +1,231 @@
+{
+  "deployment": "testnet",
+  "hub": "0x070c48882af3211ce13e782a51515a9dc7163dcd",
+  "runner": "0x80dcb2d2e387bcc303e03b65b006012dd8962ab2",
+  "monitor": "0x0881fd30cc36c6b4e9c5812a0afe9446a6410853",
+  "jobId": "1",
+  "originChainId": 84532,
+  "runs": [
+    {
+      "started": "2026-12-05T13:57:01.993Z",
+      "loops": 4,
+      "finished": "2026-12-05T13:58:37.521Z",
+      "hubSpentTotal": "168055100000000000",
+      "runnerSpentTotal": "5544995545683"
+    }
+  ],
+  "loops": [
+    {
+      "run": "2026-12-05T13:57:01.993Z",
+      "n": 1,
+      "origin": {
+        "chainId": 84532,
+        "txHash": "0x96f7636874f334d6acdd8c7108e3e037c51a337897d1add83d5577dfe95b8df2",
+        "block": "67785791",
+        "timestamp": 1796479027,
+        "minedSeenMs": 2341
+      },
+      "trace": {
+        "jobId": "1",
+        "dispatchId": "1",
+        "attempts": [
+          {
+            "txHash": "0x065ee3172da68e1f783123e760b05d21f26b81311d0b3cbcdeb0f94c16921071",
+            "block": "10017728",
+            "timestamp": 1796479026,
+            "cause": "event",
+            "attempt": 1,
+            "originTxHashReported": "0x96f7636874f334d6acdd8c7108e3e037c51a337897d1add83d5577dfe95b8df2"
+          }
+        ],
+        "seenMs": {
+          "dispatched": 3397,
+          "callback": 5123,
+          "settled": 5641
+        },
+        "callback": {
+          "txHash": "0x038f8ee07c1bf570e89720da066998a62160ccec22c1a4387303de33957a582c",
+          "block": "67785796",
+          "timestamp": 1796479028,
+          "outcome": "performed",
+          "gasUsed": "200207",
+          "replay": false
+        },
+        "settled": {
+          "txHash": "0x3ed9741062514acf5695927b36de0403de4f3430c76815c1d42996f4c5c8f16c",
+          "block": "10017729",
+          "timestamp": 1796479027,
+          "outcome": "performed",
+          "roundTripBlocks": 1,
+          "destinationTxHashReported": "0x038f8ee07c1bf570e89720da066998a62160ccec22c1a4387303de33957a582c"
+        }
+      },
+      "result": "performed",
+      "toppedUp": true,
+      "cost": {
+        "jobCharged": "49571490000000000",
+        "hubSpent": "42380900000000000",
+        "callbackFee": "1911180745683"
+      }
+    },
+    {
+      "run": "2026-12-05T13:57:01.993Z",
+      "n": 2,
+      "origin": {
+        "chainId": 84532,
+        "txHash": "0xa9a2f1bda5a92accb76d706d338dc0b9539018615b4f4a9fb621fc7660cd7450",
+        "block": "67785880",
+        "timestamp": 1796479044,
+        "minedSeenMs": 2574
+      },
+      "trace": {
+        "jobId": "1",
+        "dispatchId": "2",
+        "attempts": [
+          {
+            "txHash": "0x302e3a9ca5691770db30f7883dce954b47c46c13927afc1136306430d97474df",
+            "block": "10017744",
+            "timestamp": 1796479044,
+            "cause": "event",
+            "attempt": 1,
+            "originTxHashReported": "0xa9a2f1bda5a92accb76d706d338dc0b9539018615b4f4a9fb621fc7660cd7450"
+          }
+        ],
+        "seenMs": {
+          "dispatched": 2842,
+          "callback": 4054,
+          "settled": 4568
+        },
+        "callback": {
+          "txHash": "0x8e9ceb1f59668bcdf54dddd8b9969b464009596a044bcdf39f7b9966095e1c13",
+          "block": "67785885",
+          "timestamp": 1796479045,
+          "outcome": "performed",
+          "gasUsed": "94552",
+          "replay": false
+        },
+        "settled": {
+          "txHash": "0x7c393cf667fb716112a96735a74158be1622d9d1a2fbb81041fdd00ddf978502",
+          "block": "10017745",
+          "timestamp": 1796479045,
+          "outcome": "performed",
+          "roundTripBlocks": 1,
+          "destinationTxHashReported": "0x8e9ceb1f59668bcdf54dddd8b9969b464009596a044bcdf39f7b9966095e1c13"
+        }
+      },
+      "result": "performed",
+      "toppedUp": true,
+      "cost": {
+        "jobCharged": "43928490000000000",
+        "hubSpent": "37250900000000000",
+        "callbackFee": "1211271600000"
+      }
+    },
+    {
+      "run": "2026-12-05T13:57:01.993Z",
+      "n": 3,
+      "origin": {
+        "chainId": 84532,
+        "txHash": "0x567bb69317e4ebc203a7734dfecbd6d38ae3e942ce9e0f8604d323b3ac68b11c",
+        "block": "67786011",
+        "timestamp": 1796479071,
+        "minedSeenMs": 2447
+      },
+      "trace": {
+        "jobId": "1",
+        "dispatchId": "3",
+        "attempts": [
+          {
+            "txHash": "0x46b3796a88916fd6e9ddb9b6d4dc7f538591440cf4716ad60231f5cf077501a1",
+            "block": "10017767",
+            "timestamp": 1796479070,
+            "cause": "event",
+            "attempt": 1,
+            "originTxHashReported": "0x567bb69317e4ebc203a7734dfecbd6d38ae3e942ce9e0f8604d323b3ac68b11c"
+          }
+        ],
+        "seenMs": {
+          "dispatched": 3294,
+          "callback": 4490,
+          "settled": 5048
+        },
+        "callback": {
+          "txHash": "0xb318c071f830afe2410fca73ff2d903878016e5434ec1550b15702c06b0f7d75",
+          "block": "67786017",
+          "timestamp": 1796479072,
+          "outcome": "performed",
+          "gasUsed": "94552",
+          "replay": false
+        },
+        "settled": {
+          "txHash": "0x6f81b61da2c021b4c8502c58d3df7cc93708073046a36f234e2c9258d0fd7922",
+          "block": "10017768",
+          "timestamp": 1796479071,
+          "outcome": "performed",
+          "roundTripBlocks": 1,
+          "destinationTxHashReported": "0xb318c071f830afe2410fca73ff2d903878016e5434ec1550b15702c06b0f7d75"
+        }
+      },
+      "result": "performed",
+      "toppedUp": true,
+      "cost": {
+        "jobCharged": "43928490000000000",
+        "hubSpent": "37250900000000000",
+        "callbackFee": "1211271600000"
+      }
+    },
+    {
+      "run": "2026-12-05T13:57:01.993Z",
+      "n": 4,
+      "origin": {
+        "chainId": 84532,
+        "txHash": "0xc8a40b5ad68bd1c24c9ab91ee8fb9d56d6333b2c96416dd29b11eb7fadd0dc8f",
+        "block": "67786136",
+        "timestamp": 1796479096,
+        "minedSeenMs": 2365
+      },
+      "trace": {
+        "jobId": "1",
+        "dispatchId": "4",
+        "attempts": [
+          {
+            "txHash": "0x396f51762ed18ad486c6a44f9035df822c951a2d5ab98c42fba12fe1df4d4b23",
+            "block": "10017790",
+            "timestamp": 1796479095,
+            "cause": "event",
+            "attempt": 1,
+            "originTxHashReported": "0xc8a40b5ad68bd1c24c9ab91ee8fb9d56d6333b2c96416dd29b11eb7fadd0dc8f"
+          }
+        ],
+        "seenMs": {
+          "dispatched": 3363,
+          "callback": 5228,
+          "settled": 5797
+        },
+        "callback": {
+          "txHash": "0xd4ac486e3669832c2de0d076258d0d3f9506fab554d6a0dc3a56b88f3a0a5231",
+          "block": "67786144",
+          "timestamp": 1796479097,
+          "outcome": "performed",
+          "gasUsed": "94552",
+          "replay": false
+        },
+        "settled": {
+          "txHash": "0x9bbf43da84086fec1e10a5eb67b75881a6847dd50b239b03272a715a7c9fc3a8",
+          "block": "10017791",
+          "timestamp": 1796479096,
+          "outcome": "performed",
+          "roundTripBlocks": 1,
+          "destinationTxHashReported": "0xd4ac486e3669832c2de0d076258d0d3f9506fab554d6a0dc3a56b88f3a0a5231"
+        }
+      },
+      "result": "performed",
+      "toppedUp": true,
+      "cost": {
+        "jobCharged": "60347750000000000",
+        "hubSpent": "51172400000000000",
+        "callbackFee": "1211271600000"
+      }
+    }
+  ]
+}

@@ -261,8 +261,8 @@ function Landing() {
                 moves your check off-chain. Valtrex runs the <code>checkUpkeep</code> contract you already deployed, unmodified, with the check still on-chain.
               </p>
               <div className="actions">
-                <a className="pill solid" href={`${CONSOLE}#register`}>
-                  Register an upkeep
+                <a className="pill solid" href={`${CONSOLE}#try`}>
+                  Try it yourself
                 </a>
                 <a className="pill dark" href="#measured">
                   See what was measured
@@ -516,12 +516,12 @@ function Landing() {
             <li>
               <h3>One event source holds a handful of jobs</h3>
               <p className="mono">
-                Jobs watching the same contract and event are woken in one reaction, which has a gas ceiling. A source takes five ordinary jobs, or one log-trigger job and one other.
+                Jobs watching the same contract and event are woken in one reaction, which has a gas ceiling. A source takes five ordinary jobs, or one log-trigger job and one other, and a place is taken whether or not the job's filter ever matches.
               </p>
             </li>
             <li>
               <h3>Large logs are tried once</h3>
-              <p className="mono">A log-trigger job keeps a log for retries only when its data is 128 bytes or less. Bigger logs are delivered, but not re-sent if the callback is lost.</p>
+              <p className="mono">A log-trigger job keeps a log for retries only when its data is 128 bytes or less. Bigger logs are delivered, but not re-sent if the callback is lost, and a log with more than 2 KB of data is not forwarded at all.</p>
             </li>
             <li>
               <h3>A timer job is never free</h3>
@@ -529,7 +529,7 @@ function Landing() {
             </li>
             <li>
               <h3>Testnet software, not audited</h3>
-              <p className="mono">The hub has an owner, who can change retry and billing limits and withdraw collected fees, and cannot replace a chain's runner once it is set.</p>
+              <p className="mono">The hub has an owner, who can change retry and billing limits within fixed bounds, set what jobs pay for destination gas, and withdraw collected fees. The owner cannot withdraw a job's balance or replace a chain's runner once it is set.</p>
             </li>
           </ul>
         </section>
@@ -552,11 +552,11 @@ function Landing() {
             </a>
             <a className="paper" href={CONSOLE}>
               <h3>Console</h3>
-              <p className="mono">The hub's state, read from the chain in your browser: jobs, balances and recent loops. Connect a wallet to register and fund your own upkeep.</p>
+              <p className="mono">The hub's state, read from the chain in your browser: jobs, balances and recent loops. Connect a wallet to run a sample upkeep in three minutes, or register and fund your own.</p>
               <div className="go">
                 <div>
                   <strong>Open the console</strong>
-                  <small>Watch · register · fund</small>
+                  <small>Watch · try · register</small>
                 </div>
                 <span className="arrow">
                   <Arrow />

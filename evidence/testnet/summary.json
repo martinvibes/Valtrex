@@ -1,0 +1,96 @@
+{
+  "deployment": "testnet",
+  "generated": "2026-12-05T14:14:42.623Z",
+  "hub": "0x070c48882af3211ce13e782a51515a9dc7163dcd",
+  "runner": "0x80dcb2d2e387bcc303e03b65b006012dd8962ab2",
+  "monitor": "0x0881fd30cc36c6b4e9c5812a0afe9446a6410853",
+  "jobId": "1",
+  "originChainId": 84532,
+  "loops": {
+    "attempted": 4,
+    "performed": 4,
+    "toppedUp": 4,
+    "missed": 0,
+    "abandoned": 0,
+    "timedOut": 0,
+    "retries": 0,
+    "originHashOnHub": 4,
+    "callbackHashOnHub": 4
+  },
+  "latency": {
+    "eventToPerformedSec": {
+      "n": 4,
+      "min": 1,
+      "median": 1,
+      "p90": 1,
+      "p95": 1,
+      "max": 1,
+      "mean": 1
+    },
+    "eventToPerformedBlocks": {
+      "n": 4,
+      "min": 5,
+      "median": 5.5,
+      "p90": 7.4,
+      "p95": 7.7,
+      "max": 8,
+      "mean": 6
+    },
+    "eventToReactionSec": {
+      "n": 4,
+      "min": -1,
+      "median": -1,
+      "p90": -0.3,
+      "p95": -0.15,
+      "max": 0,
+      "mean": -0.75
+    },
+    "eventToSettledSec": {
+      "n": 4,
+      "min": 0,
+      "median": 0,
+      "p90": 0.7,
+      "p95": 0.85,
+      "max": 1,
+      "mean": 0.25
+    },
+    "hubRoundTripBlocks": {
+      "n": 4,
+      "min": 1,
+      "median": 1,
+      "p90": 1,
+      "p95": 1,
+      "max": 1,
+      "mean": 1
+    },
+    "wallMinedToPerformedSec": {
+      "n": 4,
+      "min": 1.48,
+      "median": 2.41,
+      "p90": 2.84,
+      "p95": 2.85,
+      "max": 2.86,
+      "mean": 2.29
+    }
+  },
+  "cost": {
+    "jobChargedReact": 0.04675,
+    "hubSpentReact": 0.03982,
+    "callbackFeeEth": 0.000001211,
+    "allInReactPerLoop": 0.04201,
+    "allInEthPerLoop": 0.000001386
+  },
+  "baseline": {
+    "periodSec": 15,
+    "pollsMade": 5,
+    "eventToPerformedSec": {
+      "n": 4,
+      "min": 6,
+      "median": 9.5,
+      "p90": 15.8,
+      "p95": 16.4,
+      "max": 17,
+      "mean": 10.5
+    }
+  }
+}

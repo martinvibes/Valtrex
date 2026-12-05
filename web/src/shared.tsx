@@ -71,6 +71,7 @@ export function Top({ here }: { here: "home" | "console" }) {
             <>
               <a href={HOME}>What Valtrex is</a>
               <a href={`${HOME}#measured`}>Measured</a>
+              <a href="#try">Try it</a>
               <a href="#register">Register</a>
             </>
           )}

@@ -1,18 +1,15 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { formatEther, isAddress, isHex, parseEther, parseEventLogs, toEventSelector, type Address, type Hex } from "viem";
-import { chainName, connect, D, Feed, HUB, hubAbi, injected, L, lasna, readHub, RUNNER, runnerAbi, UNREACHABLE, useLasna, wallet, type FeedRow, type HubState, type Job } from "./chain";
+import { chainName, connect, D, errorText, Feed, HUB, hubAbi, injected, lasna, readHub, RUNNER, runnerAbi, SAMPLE, sendHub, UNREACHABLE, type FeedRow, type HubState, type Job } from "./chain";
 import { deployed, DEST_CHAIN_ID } from "./data";
 import { LASNA_ID, LASNA_NAME, ORIGIN_CHAINS } from "./links";
 import { Addr, Footer, Top, Tx } from "./shared";
+import { TryIt } from "./Try";
 import "./styles.css";
 
 const IGNORE = 0xa65f96fc951c35ead38878e0f0b7a3c744a6f5ccc1476b313353ce31712313adn;
 const react = (wei: bigint, digits = 4) => Number(formatEther(wei)).toFixed(digits).replace(/\.?0+$/, "") || "0";
-const errorText = (e: unknown) => {
-  const m = e instanceof Error ? ((e as { shortMessage?: string }).shortMessage ?? e.message) : String(e);
-  return m.length > 260 ? `${m.slice(0, 260)}…` : m;
-};
 
 // ------------------------------------------------------------ live state
 function useHub() {
@@ -69,15 +66,6 @@ function useWallet() {
     }
   };
   return { address, error, open };
-}
-
-/** Sends a transaction to the hub from the connected wallet and waits for it to be mined. */
-async function send(address: Address, call: { functionName: string; args: readonly unknown[]; value?: bigint }) {
-  await useLasna();
-  const hash = await wallet(address).writeContract({ address: HUB!, abi: hubAbi, chain: lasna, account: address, ...call } as never);
-  const receipt = await L.waitForTransactionReceipt({ hash, pollingInterval: 800 });
-  if (receipt.status !== "success") throw new Error("The transaction was mined but reverted.");
-  return receipt;
 }
 
 // ----------------------------------------------------------------- status
@@ -165,7 +153,7 @@ function JobRow({ job, me, min, onDone }: { job: Job; me: Address | null; min: b
     setBusy(label);
     setNote(null);
     try {
-      await send(me, { functionName: fn, args: [job.id], value });
+      await sendHub(me, { functionName: fn, args: [job.id], value });
       setNote({ text: `${label}: done` });
       onDone();
     } catch (e) {
@@ -429,7 +417,7 @@ function Register({ state, me, openWallet, walletError, onDone }: { state: HubSt
     setBusy(true);
     setResult(null);
     try {
-      const receipt = await send(me, {
+      const receipt = await sendHub(me, {
         functionName: "registerJob",
         args: [
           {
@@ -458,7 +446,7 @@ function Register({ state, me, openWallet, walletError, onDone }: { state: HubSt
 
   return (
     <section className="console-section" id="register">
-      <h2>Register an upkeep</h2>
+      <h2>Register your own upkeep</h2>
       <form className="register" onSubmit={submit}>
         <div className="card fields">
           <label className="field">
@@ -597,6 +585,13 @@ function Register({ state, me, openWallet, walletError, onDone }: { state: HubSt
 function Console() {
   const { state, rows, complete, error, refresh } = useHub();
   const { address, error: walletError, open } = useWallet();
+  // A link such as /console/#try arrives before the sections have their height, so go there once the hub has been read.
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (jumped.current || !state || !location.hash) return;
+    jumped.current = true;
+    requestAnimationFrame(() => document.getElementById(location.hash.slice(1))?.scrollIntoView());
+  }, [state]);
   return (
     <div className="page">
       <Top here="console" />
@@ -608,7 +603,16 @@ function Console() {
             </p>
             <h1>Console</h1>
           </div>
-          {HUB && <Verdict state={state} error={error} />}
+          {HUB && (
+            <div className="console-tools">
+              <Verdict state={state} error={error} />
+              {SAMPLE && (
+                <a className="pill solid sm" href="#try">
+                  Try it yourself
+                </a>
+              )}
+            </div>
+          )}
         </div>
         {!HUB ? (
           <p className="empty status">
@@ -621,6 +625,7 @@ function Console() {
             <Status state={state} error={error} />
             <Jobs state={state} me={address} onDone={refresh} />
             <Loops rows={rows} complete={complete} state={state} />
+            <TryIt state={state} rows={rows} me={address} openWallet={open} walletError={walletError} onDone={refresh} />
             <Register state={state} me={address} openWallet={open} walletError={walletError} onDone={refresh} />
           </>
         )}

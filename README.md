@@ -5,14 +5,56 @@
 unmodified. There is no bot to host and no off-chain workflow to write, and the check still runs on-chain.
 
 - Site: <https://valtrex-reactive.vercel.app/>
-- Live console, with a form to register your own upkeep: <https://valtrex-reactive.vercel.app/console/>
+- Live console, reading the deployed hub: <https://valtrex-reactive.vercel.app/console/>
+- **Try it from your own wallet in about three minutes:** <https://valtrex-reactive.vercel.app/console/#try>
 - Built for the Reactive Omni Buildathon, "Set It and Forget It" track.
 
 <!-- evidence:start -->
 ## Deployed and measured
 
-Not deployed to the public testnets yet. This section is written by `npm run report` once loops have been recorded.
+| Contract | Chain | Address |
+|---|---|---|
+| `ValtrexHub`, the reactive contract | Reactive Lasna (5318007) | [`0x070c48882af3211ce13e782a51515a9dc7163dcd`](https://lasna.reactscan.net/address/0x070c48882af3211ce13e782a51515a9dc7163dcd) |
+| `ValtrexRunner`, the callback contract | Base Sepolia (84532) | [`0x80dcb2d2e387bcc303e03b65b006012dd8962ab2`](https://sepolia.basescan.org/address/0x80dcb2d2e387bcc303e03b65b006012dd8962ab2) |
+| Chainlink `ERC20BalanceMonitor`, unmodified (job 1) | Base Sepolia | [`0x0881fd30cc36c6b4e9c5812a0afe9446a6410853`](https://sepolia.basescan.org/address/0x0881fd30cc36c6b4e9c5812a0afe9446a6410853) |
+| Chainlink `UpkeepCounter`, unmodified (the sample upkeep the console's walkthrough runs) | Base Sepolia | [`0x48d3b3186d61e6fdac6d68657f70d5bf35d2216f`](https://sepolia.basescan.org/address/0x48d3b3186d61e6fdac6d68657f70d5bf35d2216f) |
+| Chainlink `LogUpkeepCounter`, unmodified (for log-trigger jobs) | Base Sepolia | [`0xa3124ba2c985d128c6eb6ccd19de1072e3137868`](https://sepolia.basescan.org/address/0xa3124ba2c985d128c6eb6ccd19de1072e3137868) |
+
+**One full loop** (number 4 of 4; [every loop is listed here](evidence/testnet/LOOPS.md)):
+
+| Step | Chain | Transaction |
+|---|---|---|
+| 1. Origin event: a WETH transfer leaves the watched wallet below its minimum | Base Sepolia | [`0xc8a40b5a…`](https://sepolia.basescan.org/tx/0xc8a40b5ad68bd1c24c9ab91ee8fb9d56d6333b2c96416dd29b11eb7fadd0dc8f) |
+| 2. Reactive transaction: the hub reacts and requests the callback | Reactive Lasna | [`0x396f5176…`](https://lasna.reactscan.net/tx/0x396f51762ed18ad486c6a44f9035df822c951a2d5ab98c42fba12fe1df4d4b23) |
+| 3. Callback: the runner checks the Chainlink monitor and performs the top-up | Base Sepolia | [`0xd4ac486e…`](https://sepolia.basescan.org/tx/0xd4ac486e3669832c2de0d076258d0d3f9506fab554d6a0dc3a56b88f3a0a5231) |
+| 4. Reactive transaction: the acknowledgement arrives and the hub settles | Reactive Lasna | [`0x9bbf43da…`](https://lasna.reactscan.net/tx/0x9bbf43da84086fec1e10a5eb67b75881a6847dd50b239b03272a715a7c9fc3a8) |
+
+**4 of 4 recorded loops ran end to end**, none needing a retry. From the block containing the event to the block in which the upkeep was performed, both on Base Sepolia:
+
+| | loops | median | p95 | slowest |
+|---|---|---|---|---|
+| Valtrex on Reactive | 4 | **1 s** | 1 s | 1 s |
+| The same upkeep, kept by a bot polling every 15 s | 4 | **9.5 s** | 16.4 s | 17 s |
+
+A loop costs the job 0.04675 lREACT (the hub pays Reactive 0.03982 of that for its two reactions) and costs the runner 0.000001211 ETH for the callback. Method, percentiles, the baseline and the other scenarios are in [evidence/testnet/LOOPS.md](evidence/testnet/LOOPS.md).
 <!-- evidence:end -->
+
+## Use it
+
+**The quick way, with nothing to deploy.** Open the [console](https://valtrex-reactive.vercel.app/console/#try)
+with a browser wallet holding about 0.004 Base Sepolia ETH and follow "Try it yourself":
+
+1. **Get lREACT.** One button sends 0.003 ETH to Reactive's faucet contract on Base Sepolia, which pays 0.3 lREACT
+   on Lasna.
+2. **Register the sample upkeep.** One transaction on Lasna creates a job on Chainlink's unmodified
+   `UpkeepCounter` and funds it with 0.15 lREACT. The job wakes on a WETH event from your own wallet.
+3. **Send the event.** A zero-value WETH call from your wallet. The page follows the loop live: your event, the
+   hub's reaction on Reactive, the callback that performs the upkeep, the settlement, each with its transaction.
+4. **Cancel.** The unspent balance comes back to your wallet. One loop costs about 0.05 lREACT.
+
+**With your own upkeep,** use the form under it ("Register your own upkeep"), or the calls in
+[Register your own upkeep](#register-your-own-upkeep) below. The form asks the contract itself whether it answers
+`checkUpkeep` before you sign anything.
 
 ## The problem
 
@@ -35,11 +77,11 @@ keeper network, written in Solidity. An upkeep needs more than a trigger:
 | An upkeep needs | With a bare reactive contract | With Valtrex |
 |---|---|---|
 | A check before the perform, which cannot change state | A callback is a single call | The runner runs the check inside a call that always reverts, reads the answer out of the revert, then performs |
-| A caller it can trust | Every callback arrives from one shared proxy | One forwarder per job, at an address known before the job is registered |
+| A caller it can trust | Every callback arrives from one shared proxy | One forwarder per job, at an address derived from the job's id |
 | Delivery, even if a callback is lost | A callback is not retried, and is charged for either way | The runner acknowledges; the hub re-sends unanswered dispatches from a timer, five attempts at most, then gives up loudly |
 | Execution at most once | A callback can be delivered twice | Every dispatch has an id; a repeat only re-emits the acknowledgement |
 | Bounded cost when events arrive in bursts | One reaction per log | A job is a level to keep: events during a check collapse into one follow-up |
-| Somebody to pay, fairly | The contract pays for everything | Each job prepays; the hub meters the gas spent on its behalf, bills it, and switches it off at a floor |
+| Somebody to pay, fairly | The contract pays for everything | Each job prepays; the hub meters the gas spent on its behalf, charges for the destination gas it asks for, bills the job, and switches it off at a floor |
 | No cost while idle | A timer subscription is charged on every tick | The hub subscribes to the timer only while a dispatch is unanswered or a timer job exists |
 
 ## How one loop travels
@@ -110,6 +152,12 @@ This is not a claim to beat Chainlink's own network, which checked every block.
 events answered by two callbacks, a timer job, a log-trigger job, a check requested by hand, and a job woken by
 an event on a different chain from its upkeep.
 
+**What ran where.** The whole public deployment was paid for with 0.01 testnet ETH, which buys 0.9 lREACT, and
+deploying the hub alone takes half of that. So the public testnets carry the deployment, the measured loops and the
+polling baseline above. The scenarios were run on local forks of Lasna and Base Sepolia, through the system
+contract and callback proxy Reactive has deployed there, and are pinned by the test suite; they are not in the
+testnet evidence, and the site only shows what was recorded on the public chains.
+
 ## Tests
 
 ```sh
@@ -117,7 +165,7 @@ git clone --recurse-submodules https://github.com/martinvibes/Valtrex && cd Valt
 forge test
 ```
 
-- **90 tests** across the hub, the runner and the log codec, written test-first. The hub's tests run it against
+- **108 tests** across the hub, the runner and the log codec, written test-first. The hub's tests run it against
   Reactive's own test harness with the real Chainlink contracts on the other side.
 - **A fork test against the contracts Reactive has deployed** ([LiveContracts.t.sol](contracts/test/fork/LiveContracts.t.sol)).
   It forks Lasna and Base Sepolia, then drives one complete loop through the live system contract and the live
@@ -132,8 +180,10 @@ forge test
 
 ## Run it yourself
 
-You need [Foundry](https://getfoundry.sh), Node 22, and a throwaway key holding a little Base Sepolia ETH (about
-0.06). lREACT is bought from Reactive's faucet contract by the deploy script.
+You need [Foundry](https://getfoundry.sh), Node 22, and a throwaway key holding a little Base Sepolia ETH. The
+deployment above used 0.01 in all; `npm run deploy -- --plan` prints what yours would spend. lREACT is bought from
+Reactive's faucet contract by the deploy script, and the amounts are set by environment variables
+(`TARGET_REACT`, `MONITOR_JOB_FUND`, `HUB_SEED` and others listed at the top of [deploy.ts](ops/src/deploy.ts)).
 
 ```sh
 cp .env.example .env            # set DEPLOYER_PRIVATE_KEY
@@ -143,7 +193,9 @@ cd ops && npm ci
 npm run deploy -- --plan        # shows balances and what would be spent; sends nothing
 npm run deploy                  # hub on Lasna, runner + Chainlink monitor on Base Sepolia, first job
 npm run health                  # debts, reserves, job state
-npm run loops -- 30             # 30 measured loops -> evidence/testnet/
+npm run loops -- 4              # measured loops -> evidence/testnet/ (stops before the job reaches its floor)
+npm run fund -- 1 0.05          # add lREACT to a job
+npm run treasury                # what the hub has earned; --withdraw sends it to the deployer
 npm run scenario -- burst       # also: heartbeat, log, poke, crosschain
 npm run baseline -- 15          # the polling keeper, for comparison
 npm run report                  # rewrites evidence/testnet/LOOPS.md and the section at the top of this file
@@ -162,12 +214,13 @@ The site is in [web/](web): `npm ci && npm run dev`.
 
 Use the [console](https://valtrex-reactive.vercel.app/console/#register), or call the hub directly:
 
-1. Read `runner.forwarderOf(hub.jobCount() + 1)` on the destination chain. If your upkeep restricts who may call
-   `performUpkeep`, authorise that address.
-2. Call `hub.registerJob{value: funding}(params)` on Reactive with your contract's address, its chain, and either
+1. Call `hub.registerJob{value: funding}(params)` on Reactive with your contract's address, its chain, and either
    the events that should wake it (chain, emitter, topics; use `REACTIVE_IGNORE` for "any") or a heartbeat in timer
-   ticks. Set `perLog` for a log-trigger upkeep.
-3. Read the job id from `JobRegistered`. The forwarder that counts is `runner.forwarderOf(jobId)`.
+   ticks. Set `perLog` for a log-trigger upkeep. Funding must be at least `hub.minJobBalance()`.
+2. Read the job id from `JobRegistered`.
+3. If your upkeep restricts who may call `performUpkeep`, authorise `runner.forwarderOf(jobId)` on the destination
+   chain. Do this after registering, never before: job ids are handed out in order, so an address authorised in
+   advance could end up belonging to somebody else's job.
 
 After that, `fundJob`, `pauseJob`, `resumeJob`, `poke` (check now) and `cancelJob` (refunds what is left) are the
 whole interface.
@@ -184,12 +237,23 @@ whole interface.
   on the destination chain before anything is performed, which limits the damage to a wasted callback.
 - **One event source holds a handful of jobs.** Everything watching the same chain, contract and event is woken in
   one reaction with a gas ceiling, so a source takes five ordinary jobs, or one log-trigger job and one other.
-- **Large logs are tried once.** A log-trigger job keeps the log for retries only if its data is 128 bytes or
-  less. Larger logs are still delivered, but not re-sent if the callback is lost.
+- **Large logs are tried once, and very large ones not at all.** A log-trigger job keeps the log for retries only
+  if its data is 128 bytes or less. Larger logs are still delivered, but not re-sent if the callback is lost. A log
+  with more than 2 KB of data is skipped, with an event saying so, because forwarding it could exhaust the
+  reaction's gas.
 - **A timer job costs something on every tick,** because the hub must stay subscribed to the timer while it exists.
-- **The hub has an owner.** The owner can change retry and billing limits and withdraw the treasury. The owner
-  cannot touch a job's balance, and cannot replace a chain's runner once set, because upkeeps trust forwarders
-  derived from the runner's address.
+- **An event source can be filled up.** The five places on a source are counted per job, whether or not the
+  job's filter ever matches, and a job that is never woken is never billed. Someone can therefore hold a source's
+  places for the price of the minimum balance, which they get back on cancelling. Nothing is lost, but others
+  cannot register on that event until a place is freed. The console's walkthrough spreads its visitors over four
+  WETH events for this reason.
+- **A timer tick does a fixed amount of work.** Each tick looks at up to six unanswered dispatches and six timer
+  jobs, due or not. With more than that waiting, retries and heartbeats come round proportionally later.
+- **The hub has an owner.** The owner can change retry and billing limits within fixed bounds, set the price jobs
+  pay for destination gas (capped at 100 gwei of REACT per unit of gas), and withdraw the treasury, which is what
+  jobs have already been charged. The owner cannot withdraw a job's balance, but those settings decide how fast a
+  balance is spent. The owner cannot replace a chain's runner once set, because upkeeps trust forwarders derived
+  from the runner's address.
 - **Testnet software, not audited.**
 
 ## Repository layout
@@ -197,7 +261,7 @@ whole interface.
 | | |
 |---|---|
 | [contracts/](contracts) | Foundry project: hub, runner, forwarder, log codec, tests, vendored Chainlink upkeeps |
-| [ops/](ops) | TypeScript scripts: deploy, loops, scenarios, baseline, report, health, fork relay |
+| [ops/](ops) | TypeScript scripts: deploy, loops, scenarios, baseline, report, health, verify, fund, treasury, fork relay |
 | [web/](web) | The site and console (Vite, React, viem) |
 | [deployments/](deployments) | Addresses and deployment transactions, written by the deploy script |
 | [evidence/](evidence) | Recorded loops, scenarios, baseline and the generated report |

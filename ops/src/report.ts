@@ -224,8 +224,8 @@ export function writeReport(): string {
     r.push(`| \`ValtrexHub\`, the reactive contract | ${lasna.name} (${lasna.id}) | ${addr(lasna, file.hub)} |`);
     r.push(`| \`ValtrexRunner\`, the callback contract | ${dest.chain.name} (${dest.chain.id}) | ${addr(dest.chain, file.runner)} |`);
     r.push(`| Chainlink \`ERC20BalanceMonitor\`, unmodified (job ${file.jobId}) | ${dest.chain.name} | ${addr(dest.chain, file.monitor)} |`);
-    if (d.counter) r.push(`| Chainlink \`UpkeepCounter\`, unmodified (timer job) | ${dest.chain.name} | ${addr(dest.chain, d.counter.address)} |`);
-    if (d.logCounter) r.push(`| Chainlink \`LogUpkeepCounter\`, unmodified (log-trigger job) | ${dest.chain.name} | ${addr(dest.chain, d.logCounter.address)} |`);
+    if (d.counter) r.push(`| Chainlink \`UpkeepCounter\`, unmodified (the sample upkeep the console's walkthrough runs) | ${dest.chain.name} | ${addr(dest.chain, d.counter.address)} |`);
+    if (d.logCounter) r.push(`| Chainlink \`LogUpkeepCounter\`, unmodified (for log-trigger jobs) | ${dest.chain.name} | ${addr(dest.chain, d.logCounter.address)} |`);
     r.push("");
     if (example) {
       const t = example.trace!;

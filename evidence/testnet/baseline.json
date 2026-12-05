@@ -1,0 +1,67 @@
+{
+  "deployment": "testnet",
+  "monitor": "0xa9257f6281bb2947150b06f89e4f6b82834d7ffd",
+  "chainId": 84532,
+  "periodSec": 15,
+  "pollsMade": 5,
+  "started": "2026-12-05T13:59:47.402Z",
+  "loops": [
+    {
+      "n": 1,
+      "origin": {
+        "txHash": "0xaee983fc88c19c74acb33e48c86a5c5323536a470fa5541347e8715909d7462b",
+        "block": "67786652",
+        "timestamp": 1796479199
+      },
+      "performed": {
+        "txHash": "0x62271fc427c6dc86f764a2a739c5c23b0d7bd11e9d3d7075d19a38986a1b7c3f",
+        "block": "67786683",
+        "timestamp": 1796479205
+      },
+      "noticedAfterMs": 3070
+    },
+    {
+      "n": 2,
+      "origin": {
+        "txHash": "0xd076ca68cf953b6711d8716b16e300d477a30cb961c5ec2c6002cbb57787cbe3",
+        "block": "67786749",
+        "timestamp": 1796479218
+      },
+      "performed": {
+        "txHash": "0xe3501da5d3400ff55be6f5e1f834289f6dbc52d444a5cfd542a67a7b1a4fb5c4",
+        "block": "67786835",
+        "timestamp": 1796479235
+      },
+      "noticedAfterMs": 14410
+    },
+    {
+      "n": 3,
+      "origin": {
+        "txHash": "0xd6b7f255de655c9b66800bd3d5691341cbf8442763927f2d0ee6184d2edaac14",
+        "block": "67786852",
+        "timestamp": 1796479239
+      },
+      "performed": {
+        "txHash": "0x7b60cb70abce126b83071e2dcd01652f066116e1db3e3eaeb471681a1527adb8",
+        "block": "67786920",
+        "timestamp": 1796479252
+      },
+      "noticedAfterMs": 8529
+    },
+    {
+      "n": 4,
+      "origin": {
+        "txHash": "0x784bc60dd61fffc0dd0af9806c75a6e07a03f3a8a827c6996da7785915603d5a",
+        "block": "67786952",
+        "timestamp": 1796479259
+      },
+      "performed": {
+        "txHash": "0x4e647fea8ffb1d5f9780627cfc5eb77cc52958fd8e5a341873dd54abb0c6b362",
+        "block": "67786981",
+        "timestamp": 1796479265
+      },
+      "noticedAfterMs": 3150
+    }
+  ],
+  "finished": "2026-12-05T14:01:05.314Z"
+}

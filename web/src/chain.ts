@@ -1,4 +1,4 @@
-import { createPublicClient, createWalletClient, custom, defineChain, http, parseEventLogs, type Address, type Hex, type Log } from "viem";
+import { createPublicClient, createWalletClient, custom, defineChain, http, parseEventLogs, type Address, type Chain, type Hex, type Log } from "viem";
 import { deployed, dest, DEST_CHAIN_ID, isRehearsal } from "./data";
 import { hubAbi, runnerAbi } from "./generated/abi";
 import { chainName, LASNA_ID, LASNA_NAME } from "./links";
@@ -45,6 +45,8 @@ export type Job = {
   chainId: bigint;
   status: "active" | "off" | "cancelled";
   kind: string;
+  /** The event signature hash of the job's first trigger, if it has one. */
+  topic0: bigint | null;
   balance: bigint;
   inflight: bigint;
   dispatched: number;
@@ -120,6 +122,7 @@ export async function readHub(): Promise<HubState> {
       chainId: j.chainId,
       status: j.cancelled ? "cancelled" : j.active ? "active" : "off",
       kind: j.perLog ? `once per log${where}` : j.heartbeat ? `every ${j.heartbeat} tick${j.heartbeat === 1 ? "" : "s"}` : `when an event happens${where}`,
+      topic0: triggers[0]?.topic0 ?? null,
       balance: j.balance,
       inflight: j.inflight,
       dispatched: s.dispatched,
@@ -246,22 +249,57 @@ export async function connect(): Promise<Address> {
   return address;
 }
 
-/** Asks the wallet to be on Reactive Lasna, adding the network if the wallet does not know it. */
-export async function useLasna() {
+/** Asks the wallet to be on this chain, adding the network if the wallet does not know it. */
+export async function switchTo(chain: Chain) {
   const provider = injected()!;
-  const chainId = `0x${lasna.id.toString(16)}`;
+  const chainId = `0x${chain.id.toString(16)}`;
   try {
     await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
-  } catch {
+  } catch (e) {
+    // 4001: the person said no. Anything else is taken to mean the wallet does not know the network.
+    if ((e as { code?: number }).code === 4001) throw e;
     await provider.request({
       method: "wallet_addEthereumChain",
-      params: [{ chainId, chainName: lasna.name, nativeCurrency: lasna.nativeCurrency, rpcUrls: lasna.rpcUrls.default.http, blockExplorerUrls: [lasna.blockExplorers.default.url] }],
+      params: [{ chainId, chainName: chain.name, nativeCurrency: chain.nativeCurrency, rpcUrls: chain.rpcUrls.default.http, blockExplorerUrls: [chain.blockExplorers!.default.url] }],
     });
   }
 }
+export const useLasna = () => switchTo(lasna);
 
-export function wallet(address: Address) {
-  return createWalletClient({ account: address, chain: lasna, transport: custom(injected()!) });
+export function walletOn(chain: Chain, address: Address) {
+  return createWalletClient({ account: address, chain, transport: custom(injected()!) });
 }
+export const wallet = (address: Address) => walletOn(lasna, address);
+
+/**
+ * What a Lasna transaction should offer. The base fee there is a constant 100 gwei and a tip buys nothing,
+ * yet the node suggests 12 gwei on top; naming the fees keeps a wallet from paying or reserving the extra.
+ */
+export async function lasnaFees() {
+  const block = await L.getBlock();
+  const base = block.baseFeePerGas ?? 100_000_000_000n;
+  return { maxPriorityFeePerGas: 1n, maxFeePerGas: (base * 12n) / 10n + 1n };
+}
+
+export const errorText = (e: unknown) => {
+  const m = e instanceof Error ? ((e as { shortMessage?: string }).shortMessage ?? e.message) : String(e);
+  return m.length > 260 ? `${m.slice(0, 260)}…` : m;
+};
+
+/** Sends a transaction to the hub from the connected wallet and waits for it to be mined. */
+export async function sendHub(address: Address, call: { functionName: string; args: readonly unknown[]; value?: bigint }) {
+  await useLasna();
+  const hash = await wallet(address).writeContract({ address: HUB!, abi: hubAbi, chain: lasna, account: address, ...(await lasnaFees()), ...call } as never);
+  const receipt = await L.waitForTransactionReceipt({ hash, pollingInterval: 800 });
+  if (receipt.status !== "success") throw new Error("The transaction was mined but reverted.");
+  return receipt;
+}
+
+// ------------------------------------------------------- the sample upkeep
+/** Reactive's faucet on Base Sepolia: ETH sent to it comes back as lREACT on Lasna, 100 for 1. */
+export const FAUCET = (DEST_CHAIN_ID === 84532 ? "0x2afaFD298b23b62760711756088F75B7409f5967" : undefined) as Address | undefined;
+export const WETH = dest?.weth as Address | undefined;
+/** Chainlink's UpkeepCounter, deployed unmodified. It lets anyone perform it, so any visitor can run a job on it. */
+export const SAMPLE = (UNREACHABLE ? undefined : dest?.counter?.address) as Address | undefined;
 
 export { hubAbi, runnerAbi };

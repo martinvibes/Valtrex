@@ -1,0 +1,357 @@
+// The console's walkthrough: a visitor funds their own wallet from Reactive's faucet, registers a job on
+// Chainlink's UpkeepCounter, sends the event that wakes it and watches the loop come back, then takes the
+// unspent balance out again. Every step is a transaction from the visitor's wallet on the public testnets.
+import { useEffect, useState, type ReactNode } from "react";
+import { formatEther, parseEther, parseEventLogs, toEventSelector, type Address, type Hex } from "viem";
+import { baseSepolia, chainName, D, errorText, FAUCET, HUB, hubAbi, L, lasna, RUNNER, runnerAbi, SAMPLE, sendHub, switchTo, walletOn, WETH, type FeedRow, type HubState } from "./chain";
+import { DEST_CHAIN_ID } from "./data";
+import { Addr, Tx } from "./shared";
+
+const FAUCET_ETH = parseEther("0.003");
+const JOB_FUND = parseEther("0.15");
+/** The job's funding plus the gas of registering it and cancelling it. */
+const NEEDED = JOB_FUND + parseEther("0.06");
+const IGNORE = 0xa65f96fc951c35ead38878e0f0b7a3c744a6f5ccc1476b313353ce31712313adn;
+const topic = (signature: string) => BigInt(toEventSelector(signature));
+
+const wethAbi = [
+  { type: "function", name: "transfer", stateMutability: "nonpayable", inputs: [{ type: "address" }, { type: "uint256" }], outputs: [{ type: "bool" }] },
+  { type: "function", name: "approve", stateMutability: "nonpayable", inputs: [{ type: "address" }, { type: "uint256" }], outputs: [{ type: "bool" }] },
+  { type: "function", name: "deposit", stateMutability: "payable", inputs: [], outputs: [] },
+  { type: "function", name: "withdraw", stateMutability: "nonpayable", inputs: [{ type: "uint256" }], outputs: [] },
+] as const;
+
+/**
+ * The hub takes five jobs for one event of one contract, and every visitor's job listens to WETH. So the
+ * walkthrough has four WETH events to choose from and registers on the first that still has room. Each
+ * one names the caller in its first indexed value, and each can be emitted with an amount of zero.
+ */
+const SOURCES = [
+  { event: "Transfer", topic0: topic("Transfer(address,address,uint256)"), fn: "transfer", noun: "transfer of zero", text: "A transfer of zero WETH to yourself" },
+  { event: "Approval", topic0: topic("Approval(address,address,uint256)"), fn: "approve", noun: "approval of zero", text: "An approval of zero WETH to yourself" },
+  { event: "Deposit", topic0: topic("Deposit(address,uint256)"), fn: "deposit", noun: "deposit of zero", text: "A deposit of zero ETH into WETH" },
+  { event: "Withdrawal", topic0: topic("Withdrawal(address,uint256)"), fn: "withdraw", noun: "withdrawal of zero", text: "A withdrawal of zero WETH" },
+] as const;
+type Source = (typeof SOURCES)[number];
+
+const faucetAbi = [{ type: "function", name: "request", stateMutability: "payable", inputs: [{ type: "address" }], outputs: [] }] as const;
+const counterAbi = [{ type: "function", name: "counter", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] }] as const;
+
+const amount = (wei: bigint, digits = 4) => Number(formatEther(wei)).toFixed(digits).replace(/\.?0+$/, "") || "0";
+const same = (a?: string | null, b?: string | null) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+type Stage = "done" | "now" | "later";
+
+function Step({ n, title, stage, children, action }: { n: number; title: string; stage: Stage; children: ReactNode; action?: ReactNode }) {
+  return (
+    <li className={`try-step ${stage}`}>
+      <span className="try-n" aria-hidden="true">
+        {stage === "done" ? "✓" : n}
+      </span>
+      <div className="try-body">
+        <h3>{title}</h3>
+        <div className="try-text">{children}</div>
+      </div>
+      <div className="try-action">{action}</div>
+    </li>
+  );
+}
+
+/** Seconds between two Base Sepolia transactions, by the timestamps of the blocks that hold them. */
+async function secondsBetween(first: Hex, second: Hex) {
+  const [a, b] = await Promise.all([D.getTransactionReceipt({ hash: first }), D.getTransactionReceipt({ hash: second })]);
+  const [ta, tb] = await Promise.all([D.getBlock({ blockNumber: a.blockNumber }), D.getBlock({ blockNumber: b.blockNumber })]);
+  return { seconds: Number(tb.timestamp - ta.timestamp), blocks: Number(b.blockNumber - a.blockNumber) };
+}
+
+export function TryIt({ state, rows, me, openWallet, walletError, onDone }: { state: HubState | null; rows: FeedRow[]; me: Address | null; openWallet: () => void; walletError: string | null; onDone: () => void }) {
+  const [eth, setEth] = useState<bigint | null>(null);
+  const [lreact, setLreact] = useState<bigint | null>(null);
+  const [counter, setCounter] = useState<bigint | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<{ step: number; text: string } | null>(null);
+  const [faucetTx, setFaucetTx] = useState<Hex | null>(null);
+  const [registered, setRegistered] = useState<{ jobId: bigint; tx: Hex; forwarder: Address } | null>(null);
+  const [eventTx, setEventTx] = useState<Hex | null>(null);
+  const [took, setTook] = useState<{ seconds: number; blocks: number } | null>(null);
+  const [refund, setRefund] = useState<{ tx: Hex; jobId: bigint } | null>(null);
+
+  // The visitor's balances on both chains and the sample upkeep's counter, re-read as the hub is.
+  const head = state?.head;
+  useEffect(() => {
+    if (!me || !SAMPLE) return;
+    let live = true;
+    // Each read stands alone, so one chain being slow or unreachable does not hide the others.
+    const read = <T,>(p: Promise<T>, set: (v: T) => void) => void p.then((v) => live && set(v)).catch(() => undefined);
+    read(D.getBalance({ address: me }), setEth);
+    read(L.getBalance({ address: me }), setLreact);
+    read(D.readContract({ address: SAMPLE, abi: counterAbi, functionName: "counter" }), setCounter);
+    return () => {
+      live = false;
+    };
+  }, [me, head, busy]);
+
+  const mine = me && SAMPLE ? (state?.jobs.find((j) => same(j.owner, me) && same(j.target, SAMPLE) && j.status !== "cancelled") ?? null) : null;
+  const loop = eventTx ? (rows.find((r) => same(r.originTx, eventTx)) ?? null) : null;
+  const performedTx = loop?.destinationTx ?? null;
+
+  useEffect(() => {
+    setTook(null);
+    if (!eventTx || !performedTx) return;
+    let live = true;
+    void secondsBetween(eventTx, performedTx)
+      .then((t) => live && setTook(t))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [eventTx, performedTx]);
+
+  if (!SAMPLE || !WETH || !FAUCET || !RUNNER) return null;
+
+  const run = async (step: number, label: string, work: () => Promise<void>) => {
+    setBusy(label);
+    setError(null);
+    try {
+      await work();
+      onDone();
+    } catch (e) {
+      setError({ step, text: errorText(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const getReact = () =>
+    run(2, "faucet", async () => {
+      await switchTo(baseSepolia);
+      const hash = await walletOn(baseSepolia, me!).writeContract({ address: FAUCET!, abi: faucetAbi, functionName: "request", args: [me!], value: FAUCET_ETH, chain: baseSepolia, account: me! });
+      const receipt = await D.waitForTransactionReceipt({ hash, pollingInterval: 800 });
+      if (receipt.status !== "success") throw new Error("The faucet refused the request.");
+      setFaucetTx(hash);
+    });
+
+  const jobParams = (source: Source) => ({
+    chainId: BigInt(DEST_CHAIN_ID),
+    target: SAMPLE!,
+    checkData: "0x" as Hex,
+    gasLimit: 0n,
+    heartbeat: 0,
+    perLog: false,
+    triggers: [{ chainId: BigInt(DEST_CHAIN_ID), emitter: WETH!, topic0: source.topic0, topic1: BigInt(me!), topic2: IGNORE, topic3: IGNORE }],
+  });
+
+  /** The first WETH event the hub still has room on, found by asking the hub to simulate the registration. */
+  const freeSource = async (): Promise<Source> => {
+    for (const source of SOURCES) {
+      try {
+        await L.simulateContract({ address: HUB!, abi: hubAbi, functionName: "registerJob", args: [jobParams(source)], value: JOB_FUND, account: me! });
+        return source;
+      } catch (e) {
+        if (!String((e as Error).message).includes("SourceFull")) throw e;
+      }
+    }
+    throw new Error("All four WETH events are full: the hub takes five jobs per event, and earlier visitors have not cancelled theirs. Register an upkeep on any other event with the form below.");
+  };
+
+  const register = () =>
+    run(3, "register", async () => {
+      setRefund(null);
+      const source = await freeSource();
+      const receipt = await sendHub(me!, { functionName: "registerJob", args: [jobParams(source)], value: JOB_FUND });
+      const [ev] = parseEventLogs({ abi: hubAbi, logs: receipt.logs, eventName: "JobRegistered" });
+      if (!ev) throw new Error("The transaction succeeded but no JobRegistered event was found.");
+      const forwarder = await D.readContract({ address: RUNNER!, abi: runnerAbi, functionName: "forwarderOf", args: [ev.args.jobId] });
+      setRegistered({ jobId: ev.args.jobId, tx: receipt.transactionHash, forwarder });
+      setEventTx(null);
+    });
+
+  const source: Source = SOURCES.find((x) => x.topic0 === mine?.topic0) ?? SOURCES[0];
+
+  const sendEvent = () =>
+    run(4, "event", async () => {
+      await switchTo(baseSepolia);
+      const call =
+        source.fn === "transfer" || source.fn === "approve"
+          ? { functionName: source.fn, args: [me!, 0n] }
+          : source.fn === "deposit"
+            ? { functionName: source.fn, args: [], value: 0n }
+            : { functionName: source.fn, args: [0n] };
+      const hash = await walletOn(baseSepolia, me!).writeContract({ address: WETH!, abi: wethAbi, chain: baseSepolia, account: me!, ...call } as never);
+      const receipt = await D.waitForTransactionReceipt({ hash, pollingInterval: 500 });
+      if (receipt.status !== "success") throw new Error(`The ${source.fn} reverted.`);
+      setEventTx(hash);
+    });
+
+  const cancel = () =>
+    run(5, "cancel", async () => {
+      const jobId = mine!.id;
+      const receipt = await sendHub(me!, { functionName: "cancelJob", args: [jobId] });
+      setRefund({ tx: receipt.transactionHash, jobId });
+      setRegistered(null);
+    });
+
+  const funded = lreact !== null && lreact >= NEEDED;
+  const shortOfEth = eth !== null && eth < FAUCET_ETH + parseEther("0.0002");
+  const settled = !!loop?.settledTx;
+  const stage = (n: number): Stage => {
+    const at = !me ? 1 : !mine ? (funded ? 3 : 2) : !eventTx || !settled ? 4 : 5;
+    if (n === 2 && me && (funded || mine)) return "done";
+    return n < at ? "done" : n === at ? "now" : "later";
+  };
+  const failed = (n: number) => error?.step === n && <span className="message error">{error.text}</span>;
+  const dest = chainName(DEST_CHAIN_ID);
+
+  return (
+    <section className="console-section" id="try">
+      <h2>Try it yourself</h2>
+      <div className="card try">
+        <p className="try-lede">
+          Run an upkeep from your own wallet, on the public testnets, in about three minutes. The upkeep is Chainlink's <code>UpkeepCounter</code>, deployed unmodified at{" "}
+          <Addr chainId={DEST_CHAIN_ID} address={SAMPLE} />: each time it is performed its counter goes up by one{counter !== null ? <>, and it reads <b>{counter.toString()}</b> now</> : null}. All you need is a
+          little {dest} ETH.
+        </p>
+        <ol className="try-steps">
+          <Step
+            n={1}
+            title="Connect a wallet"
+            stage={stage(1)}
+            action={
+              !me && (
+                <button type="button" className="pill solid sm" onClick={openWallet}>
+                  Connect a wallet
+                </button>
+              )
+            }
+          >
+            {me ? (
+              <>
+                <Addr chainId={DEST_CHAIN_ID} address={me} /> holds {eth === null ? "…" : amount(eth, 5)} ETH on {dest} and {lreact === null ? "…" : amount(lreact)} lREACT on {lasna.name}.
+              </>
+            ) : (
+              <>MetaMask, Rabby or any browser wallet. The page asks it to switch network when a step needs the other chain.</>
+            )}
+            {walletError && <span className="message error">{walletError}</span>}
+          </Step>
+
+          <Step
+            n={2}
+            title="Get lREACT"
+            stage={stage(2)}
+            action={
+              me &&
+              !mine && (
+                <button type="button" className={`pill sm ${funded ? "" : "solid"}`} onClick={getReact} disabled={!!busy || shortOfEth}>
+                  {busy === "faucet" ? "Confirm in your wallet…" : `Get ${amount(FAUCET_ETH * 100n)} lREACT for ${amount(FAUCET_ETH)} ETH`}
+                </button>
+              )
+            }
+          >
+            Jobs are paid for in lREACT, Reactive's testnet token. Reactive's faucet contract on {dest} pays 100 lREACT for each ETH sent to it; {amount(NEEDED)} covers this walkthrough.
+            {me && shortOfEth && !funded && !mine && (
+              <span className="message">
+                This wallet needs about {amount(FAUCET_ETH + parseEther("0.0002"))} ETH on {dest} first.{" "}
+                <a className="link" href="https://docs.base.org/base-chain/tools/network-faucets" target="_blank" rel="noreferrer">
+                  Base lists the faucets
+                </a>
+                .
+              </span>
+            )}
+            {faucetTx && (
+              <span className={`message ${funded ? "ok" : ""}`}>
+                Requested in <Tx chainId={DEST_CHAIN_ID} hash={faucetTx} />. {funded ? "The lREACT has arrived." : `The lREACT arrives on ${lasna.name} within a minute or so; this page will notice.`}
+              </span>
+            )}
+            {failed(2)}
+          </Step>
+
+          <Step
+            n={3}
+            title="Register the sample upkeep"
+            stage={stage(3)}
+            action={
+              me &&
+              !mine && (
+                <button type="button" className={`pill sm ${funded ? "solid" : ""}`} onClick={register} disabled={!!busy || !funded}>
+                  {busy === "register" ? "Confirm in your wallet…" : `Register it with ${amount(JOB_FUND)} lREACT`}
+                </button>
+              )
+            }
+          >
+            One transaction on {lasna.name} creates your job and funds it: wake <code>UpkeepCounter</code> whenever WETH on {dest} emits an event from your wallet. Nothing is deployed and the upkeep is not touched.
+            {mine && (
+              <span className="message ok">
+                Job {mine.id.toString()} is yours{registered && same(String(registered.jobId), String(mine.id)) ? <> (registered in <Tx chainId={lasna.id} hash={registered.tx} />, forwarder <Addr chainId={DEST_CHAIN_ID} address={registered.forwarder} />)</> : null}. It holds{" "}
+                {amount(mine.balance)} lREACT and listens for WETH <code>{source.event}</code> events from your wallet.{mine.status === "off" ? " It is switched off because its balance is under the floor: add funds in the jobs table, or cancel it below." : ""}
+              </span>
+            )}
+            {failed(3)}
+          </Step>
+
+          <Step
+            n={4}
+            title="Send the event"
+            stage={stage(4)}
+            action={
+              mine && (
+                <button type="button" className={`pill sm ${eventTx && !settled ? "" : stage(4) === "now" ? "solid" : ""}`} onClick={sendEvent} disabled={!!busy || mine.status !== "active" || (!!eventTx && !settled)}>
+                  {busy === "event" ? "Confirm in your wallet…" : eventTx && !settled ? "Waiting for the loop…" : eventTx ? "Send another" : `Send a WETH ${source.noun}`}
+                </button>
+              )
+            }
+          >
+            {source.text} on {dest} costs only gas and emits the <code>{source.event}</code> event your job listens for. Reactive hands it to the hub, the hub calls back, and the runner checks and performs.
+            {eventTx && (
+              <span className="try-track">
+                <span className="hop done">
+                  <i>Event</i>
+                  <Tx chainId={DEST_CHAIN_ID} hash={eventTx} />
+                </span>
+                <span className={`hop ${loop ? "done" : "wait"}`}>
+                  <i>Hub reacted</i>
+                  {loop ? <Tx chainId={lasna.id} hash={loop.reactionTx} /> : <em>watching {lasna.name}…</em>}
+                </span>
+                <span className={`hop ${performedTx ? "done" : "wait"}`}>
+                  <i>{loop?.outcome && loop.outcome !== "performed" ? `Upkeep: ${loop.outcome}` : "Upkeep performed"}</i>
+                  {performedTx ? <Tx chainId={DEST_CHAIN_ID} hash={performedTx} /> : <em>{loop ? "callback on its way…" : "–"}</em>}
+                </span>
+                <span className={`hop ${settled ? "done" : "wait"}`}>
+                  <i>Settled and billed</i>
+                  {settled ? <Tx chainId={lasna.id} hash={loop!.settledTx} /> : <em>–</em>}
+                </span>
+              </span>
+            )}
+            {eventTx && settled && (
+              <span className="message ok">
+                Done{took ? <>: performed {took.seconds <= 0 ? "within a second" : `${took.seconds} s`} after your event ({took.blocks} {dest} blocks later)</> : null}. The counter reads {counter?.toString() ?? "…"}. The loop is also in Recent loops
+                above.
+              </span>
+            )}
+            {failed(4)}
+          </Step>
+
+          <Step
+            n={5}
+            title="Take back what is left"
+            stage={refund && !mine ? "done" : stage(5)}
+            action={
+              mine && (
+                <button type="button" className={`pill sm ${stage(5) === "now" ? "solid" : ""}`} onClick={cancel} disabled={!!busy || mine.inflight > 0n}>
+                  {busy === "cancel" ? "Confirm in your wallet…" : "Cancel and refund"}
+                </button>
+              )
+            }
+          >
+            Cancelling the job sends its unspent balance back to your wallet. A loop costs about 0.05 lREACT, so most of the {amount(JOB_FUND)} comes back.
+            {refund && !mine && (
+              <span className="message ok">
+                Job {refund.jobId.toString()} cancelled and refunded in <Tx chainId={lasna.id} hash={refund.tx} />. To keep an upkeep of your own running, register it below.
+              </span>
+            )}
+            {failed(5)}
+          </Step>
+        </ol>
+      </div>
+    </section>
+  );
+}
