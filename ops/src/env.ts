@@ -49,8 +49,9 @@ export const lasna = defineChain({
   rpcUrls: { default: { http: [process.env.LASNA_RPC ?? "https://lasna-rpc.rnk.dev/"] } },
   blockExplorers: { default: { name: "Reactscan", url: "https://lasna.reactscan.net" } },
   // Lasna's base fee is a constant 100 gwei, yet its node suggests a 12 gwei tip on top. The tip buys
-  // nothing (Reactive's own transactions pay none), so these scripts pay exactly the base fee.
-  fees: { baseFeeMultiplier: 1, maxPriorityFeePerGas: 0n },
+  // nothing (other wallets' transactions are mined with a tip of 1 wei), so these scripts tip 1 wei.
+  // The fee cap stays above the base fee; what is paid is the base fee plus the tip, whatever the cap.
+  fees: { baseFeeMultiplier: 1.2, maxPriorityFeePerGas: 1n },
   testnet: true,
 });
 
