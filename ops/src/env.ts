@@ -134,8 +134,24 @@ export function reader(chain: Chain) {
   return createPublicClient({ chain, transport: http(undefined, { retryCount: 5, retryDelay: 400 }) });
 }
 
+/** What a Lasna transaction offers: a 1 wei tip, and a cap a fifth above the base fee of the latest block. */
+export async function lasnaFees() {
+  const block = await reader(lasna).getBlock();
+  const base = block.baseFeePerGas ?? 100_000_000_000n;
+  return { maxPriorityFeePerGas: 1n, maxFeePerGas: (base * 12n) / 10n + 1n };
+}
+
 export function signer(chain: Chain) {
-  return createWalletClient({ account: account(), chain, transport: http(undefined, { retryCount: 5, retryDelay: 400 }) });
+  const client = createWalletClient({ account: account(), chain, transport: http(undefined, { retryCount: 5, retryDelay: 400 }) });
+  if (chain.id !== lasna.id) return client;
+  // When a request names no fees, viem lets the node fill them in (eth_fillTransaction), and Lasna's node
+  // answers with a tip of 12 gwei on one call and zero on the next; zero is refused ("gas tip cap 0,
+  // minimum needed 1"). So every Lasna transaction from these scripts names its fees.
+  return client.extend((base) => ({
+    writeContract: (async (args: Record<string, unknown>) => base.writeContract({ ...(await lasnaFees()), ...args } as never)) as typeof base.writeContract,
+    deployContract: (async (args: Record<string, unknown>) => base.deployContract({ ...(await lasnaFees()), ...args } as never)) as typeof base.deployContract,
+    sendTransaction: (async (args: Record<string, unknown>) => base.sendTransaction({ ...(await lasnaFees()), ...args } as never)) as typeof base.sendTransaction,
+  })) as unknown as typeof client;
 }
 
 // ------------------------------------------------------------ artifacts
