@@ -43,7 +43,9 @@ const amount = {
   runnerFund: parseEther(process.env.RUNNER_FUND ?? "0.0003"),
   monitorJob: parseEther(process.env.MONITOR_JOB_FUND ?? "0.2"),
   /** The hub's floor for a job's balance, and what a job pays per unit of destination gas. */
-  minJobBalance: parseEther(process.env.MIN_JOB_BALANCE ?? "0.02"),
+  // At least what one loop is charged (about 0.047 lREACT, 0.058 for a job's first), so that a job which
+  // is still switched on can always pay for the loop it is woken for.
+  minJobBalance: parseEther(process.env.MIN_JOB_BALANCE ?? "0.06"),
   callbackGasPrice: parseGwei(process.env.CALLBACK_GAS_PRICE_GWEI ?? "1"),
   /** The demo wallet is kept at or above `min` WETH by topping it up to `level`. */
   min: parseEther(process.env.WATCH_MIN ?? "0.00001"),

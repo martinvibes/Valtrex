@@ -1,12 +1,12 @@
 {
-  "taken": "2026-12-05T14:04:56.629Z",
-  "lasnaBlock": "10018161",
-  "destBlock": "67788137",
+  "taken": "2026-12-05T14:22:39.803Z",
+  "lasnaBlock": "10019135",
+  "destBlock": "67793452",
   "hub": {
     "address": "0x070c48882af3211ce13e782a51515a9dc7163dcd",
-    "balance": "135922600000000000",
+    "balance": "165922600000000000",
     "treasury": "7807680000000000",
-    "owedToJobs": "128114920000000000",
+    "owedToJobs": "158114920000000000",
     "debt": "0",
     "reserve": "0",
     "dispatches": "5",
@@ -27,7 +27,7 @@
       "status": "active",
       "kind": "on event",
       "target": "0x0881Fd30cc36C6B4e9c5812A0afE9446a6410853",
-      "balance": "128114920000000000",
+      "balance": "158114920000000000",
       "inFlight": "0",
       "stats": {
         "dispatched": 5,

@@ -194,7 +194,9 @@ npm run deploy -- --plan        # shows balances and what would be spent; sends 
 npm run deploy                  # hub on Lasna, runner + Chainlink monitor on Base Sepolia, first job
 npm run health                  # debts, reserves, job state
 npm run loops -- 4              # measured loops -> evidence/testnet/ (stops before the job reaches its floor)
+npm run faucet -- 0.005         # more lREACT for the deployer: ETH to Reactive's faucet, 100 lREACT per ETH
 npm run fund -- 1 0.05          # add lREACT to a job
+npm run limits                  # retry and billing limits; --floor sets the smallest balance a running job may hold
 npm run treasury                # what the hub has earned; --withdraw sends it to the deployer
 npm run scenario -- burst       # also: heartbeat, log, poke, crosschain
 npm run baseline -- 15          # the polling keeper, for comparison
@@ -241,6 +243,9 @@ whole interface.
   if its data is 128 bytes or less. Larger logs are still delivered, but not re-sent if the callback is lost. A log
   with more than 2 KB of data is skipped, with an event saying so, because forwarding it could exhaust the
   reaction's gas.
+- **A job stops while it still holds a little.** The hub switches a job off when its balance falls below a floor
+  (0.06 lREACT on this deployment), set just above what one loop is charged, so that a job which is still switched
+  on can always pay for the loop it is woken for. What is left is refunded on cancelling.
 - **A timer job costs something on every tick,** because the hub must stay subscribed to the timer while it exists.
 - **An event source can be filled up.** The five places on a source are counted per job, whether or not the
   job's filter ever matches, and a job that is never woken is never billed. Someone can therefore hold a source's
@@ -261,7 +266,7 @@ whole interface.
 | | |
 |---|---|
 | [contracts/](contracts) | Foundry project: hub, runner, forwarder, log codec, tests, vendored Chainlink upkeeps |
-| [ops/](ops) | TypeScript scripts: deploy, loops, scenarios, baseline, report, health, verify, fund, treasury, fork relay |
+| [ops/](ops) | TypeScript scripts: deploy, loops, scenarios, baseline, report, health, verify, faucet, fund, limits, treasury, fork relay |
 | [web/](web) | The site and console (Vite, React, viem) |
 | [deployments/](deployments) | Addresses and deployment transactions, written by the deploy script |
 | [evidence/](evidence) | Recorded loops, scenarios, baseline and the generated report |

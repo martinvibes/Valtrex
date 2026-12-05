@@ -19,8 +19,9 @@ async function main() {
   const before = await L.readContract({ ...hub, functionName: "getJob", args: [jobId] });
   if (before.cancelled) throw new Error(`Job ${jobId} is cancelled; funding it would only be refunded.`);
   const hash = await signer(lasna).writeContract({ ...hub, functionName: "fundJob", args: [jobId], value: amount });
-  await mined(lasna, hash, `fundJob: ${formatEther(amount)} lREACT to job ${jobId}`);
-  const after = await L.readContract({ ...hub, functionName: "getJob", args: [jobId] });
+  const receipt = await mined(lasna, hash, `fundJob: ${formatEther(amount)} lREACT to job ${jobId}`);
+  // Read at the block the transaction is in: the public RPC is several nodes, and another may be a block behind.
+  const after = await L.readContract({ ...hub, functionName: "getJob", args: [jobId], blockNumber: receipt.blockNumber });
   console.log(`Job ${jobId} holds ${formatEther(after.balance)} lREACT and is ${after.active ? "active" : "switched off (resume it once it is above the floor)"}.`);
 }
 

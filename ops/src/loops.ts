@@ -33,8 +33,8 @@ const wallet = signer(dest.chain);
 const jobId = BigInt(job.jobId);
 const monitor = job.target;
 
-/** A loop is not started unless the job holds this much above the hub's floor: what one loop is charged, with margin. */
-const loopReserve = parseEther(process.env.LOOP_RESERVE ?? "0.05");
+/** A loop is not started unless the job holds this much above the hub's floor, so the job is still switched on afterwards. A loop is charged about 0.047 lREACT. */
+const loopReserve = parseEther(process.env.LOOP_RESERVE ?? "0.048");
 
 const wethOf = (who: Address) => c.D.readContract({ address: dest.weth, abi: erc20Abi, functionName: "balanceOf", args: [who] });
 
