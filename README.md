@@ -181,8 +181,9 @@ forge test
   callback proxy, calling the entry points Reactive's node calls from the addresses it calls them from. It asserts
   both fee charges were paid, nobody is left in debt, and the job was billed at least what the reactions cost.
   It needs `LASNA_RPC` and `BASE_SEPOLIA_RPC` and is skipped without them.
-- **Mutation testing** ([tools/mutate.py](tools/mutate.py)). Thirty-four deliberate faults are injected into the
-  hub one at a time: off-by-ones, missing guards, dropped state updates. Every one is caught by a test. Writing
+- **Mutation testing** ([tools/mutate.py](tools/mutate.py)). Sixty-one deliberate faults are injected into the
+  hub and the runner one at a time: off-by-ones, missing guards, dropped state updates. Every one is caught by a
+  test. Writing
   this found a real bug, in which retries could starve timer jobs of gas in a busy tick.
 - **Worst-case gas, measured with cold storage**: five jobs woken by one log, the busiest possible timer tick,
   and a log-trigger job sharing a source all fit inside a reactive transaction with margin.
