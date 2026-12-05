@@ -1,15 +1,40 @@
-# Valtrex
+<a href="https://valtrex-reactive.vercel.app/"><img src="docs/readme/banner.png" alt="Valtrex. Keep the upkeep you already have. Chainlink upkeeps, unmodified, run by Reactive Network." width="100%"></a>
+
+<p align="center">
+  <a href="https://valtrex-reactive.vercel.app/"><b>Site</b></a>
+  &nbsp;&nbsp;|&nbsp;&nbsp; <a href="https://valtrex-reactive.vercel.app/console/">Live console</a>
+  &nbsp;&nbsp;|&nbsp;&nbsp; <a href="https://valtrex-reactive.vercel.app/console/#try">Try it yourself</a>
+  &nbsp;&nbsp;|&nbsp;&nbsp; <a href="https://www.youtube.com/watch?v=5wfwh-yket8">Demo video</a>
+  &nbsp;&nbsp;|&nbsp;&nbsp; <a href="evidence/testnet/LOOPS.md">Evidence</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/martinvibes/Valtrex/actions/workflows/ci.yml"><img src="https://github.com/martinvibes/Valtrex/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  &nbsp; <code>Reactive Lasna</code> &nbsp; <code>Base Sepolia</code> &nbsp; <code>Solidity</code> &nbsp; <code>MIT</code>
+</p>
 
 **Keep the upkeep contract you already have.** Valtrex runs contracts written for Chainlink Automation
 (`checkUpkeep` / `performUpkeep`, and log-trigger `checkLog`) on [Reactive Network](https://reactive.network),
 unmodified. There is no bot to host and no off-chain workflow to write, and the check still runs on-chain.
 
-- Site: <https://valtrex-reactive.vercel.app/>
-- Live console, reading the deployed hub: <https://valtrex-reactive.vercel.app/console/>
-- **Try it from your own wallet in about three minutes:** <https://valtrex-reactive.vercel.app/console/#try>
-- Built for the Reactive Omni Buildathon, "Set It and Forget It" track.
+Built for the Reactive Omni Buildathon, "Set It and Forget It" track.
 
-[![The Valtrex site: same upkeep, no keeper bot, Reactive runs it](docs/site.png)](https://valtrex-reactive.vercel.app/)
+<a href="evidence/testnet/LOOPS.md"><img src="docs/readme/stats.png" alt="4 of 4 recorded loops ran end to end on the public testnets. 1 second median from event to upkeep performed, against 9.5 seconds for a bot polling every 15 seconds. 108 tests. 61 of 61 injected faults caught." width="100%"></a>
+
+## Watch the demo
+
+<a href="https://www.youtube.com/watch?v=5wfwh-yket8"><img src="docs/readme/video.png" alt="Watch the Valtrex demo video on YouTube, 2 minutes 7 seconds" width="100%"></a>
+
+[Two minutes on YouTube](https://www.youtube.com/watch?v=5wfwh-yket8): the problem, how one loop travels, the live console, a full walkthrough from a
+wallet, and what was measured. The site and console shots are the live site. The click-through was recorded on local
+forks of both testnets with a scripted wallet, and the video says so on screen.
+
+## Contents
+
+[Deployed and measured](#deployed-and-measured) | [Use it](#use-it) | [The problem](#the-problem) |
+[What Valtrex adds](#what-reactive-provides-and-what-valtrex-adds) | [How one loop travels](#how-one-loop-travels) |
+[What it runs](#what-it-runs) | [Measurement](#measurement) | [Tests](#tests) | [Run it yourself](#run-it-yourself) |
+[Register your own upkeep](#register-your-own-upkeep) | [What it does not do](#what-it-does-not-do)
 
 <!-- evidence:start -->
 ## Deployed and measured
@@ -54,7 +79,16 @@ with a browser wallet holding about 0.004 Base Sepolia ETH and follow "Try it yo
    hub's reaction on Reactive, the callback that performs the upkeep, the settlement, each with its transaction.
 4. **Cancel.** The unspent balance comes back to your wallet. One loop costs about 0.05 lREACT.
 
-[![The console reading the deployed hub: jobs, balances and recent loops](docs/console.png)](https://valtrex-reactive.vercel.app/console/)
+<table>
+  <tr>
+    <td width="50%"><a href="https://valtrex-reactive.vercel.app/"><img src="docs/site.png" alt="The Valtrex site: same upkeep, no keeper bot, Reactive runs it"></a></td>
+    <td width="50%"><a href="https://valtrex-reactive.vercel.app/console/"><img src="docs/console.png" alt="The console reading the deployed hub: jobs, balances and recent loops"></a></td>
+  </tr>
+  <tr>
+    <td align="center">The site</td>
+    <td align="center">The console, reading the deployed hub</td>
+  </tr>
+</table>
 
 **With your own upkeep,** use the form under it ("Register your own upkeep"), or the calls in
 [Register your own upkeep](#register-your-own-upkeep) below. The form asks the contract itself whether it answers
@@ -89,6 +123,10 @@ keeper network, written in Solidity. An upkeep needs more than a trigger:
 | No cost while idle | A timer subscription is charged on every tick | The hub subscribes to the timer only while a dispatch is unanswered or a timer job exists |
 
 ## How one loop travels
+
+<img src="docs/readme/loop.png" alt="Four steps. You register the contract you already deployed, once, on Reactive. The hub reacts when the event fires and asks for a callback. The runner runs your check and performs through the job's own forwarder. The hub settles when the acknowledgement arrives and bills the job." width="100%">
+
+The same loop, call by call:
 
 ```mermaid
 sequenceDiagram
@@ -286,3 +324,11 @@ whole interface.
 
 MIT. The files under `contracts/src/vendor` are Chainlink's and OpenZeppelin's, under their own MIT licences.
 Valtrex is not affiliated with Chainlink.
+
+The demo video uses "Autofahren" by Mauro Urbina (Mixkit) and sound effects from Pixabay.
+
+<br>
+
+<p align="center">
+  <a href="https://valtrex-reactive.vercel.app/"><img src="docs/logo.svg" alt="Valtrex" width="56"></a>
+</p>
