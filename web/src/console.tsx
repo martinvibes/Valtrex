@@ -1,11 +1,13 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { formatEther, isAddress, isHex, parseEther, parseEventLogs, toEventSelector, type Address, type Hex } from "viem";
-import { chainName, connect, D, errorText, Feed, HUB, hubAbi, injected, lasna, readHub, RUNNER, runnerAbi, SAMPLE, sendHub, UNREACHABLE, type FeedRow, type HubState, type Job } from "./chain";
+import { chainName, D, errorText, Feed, HUB, hubAbi, lasna, readHub, RUNNER, runnerAbi, SAMPLE, sendHub, UNREACHABLE, type FeedRow, type HubState, type Job } from "./chain";
 import { deployed, DEST_CHAIN_ID } from "./data";
 import { LASNA_ID, LASNA_NAME, ORIGIN_CHAINS } from "./links";
 import { Addr, Footer, Top, Tx } from "./shared";
+import { toast, Toasts } from "./toast";
 import { TryIt } from "./Try";
+import { Modal, useWallet, WalletButton, WalletModal } from "./wallet";
 import "./styles.css";
 
 const IGNORE = 0xa65f96fc951c35ead38878e0f0b7a3c744a6f5ccc1476b313353ce31712313adn;
@@ -48,24 +50,6 @@ function useHub() {
   return { state, rows, error, refresh };
 }
 
-function useWallet() {
-  const [address, setAddress] = useState<Address | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    const provider = injected();
-    provider?.on?.("accountsChanged", (accounts) => setAddress(((accounts as Address[])[0] ?? null) as Address | null));
-  }, []);
-  const open = async () => {
-    try {
-      setError(null);
-      setAddress(await connect());
-    } catch (e) {
-      setError(errorText(e));
-    }
-  };
-  return { address, error, open };
-}
-
 // ----------------------------------------------------------------- status
 function problemsOf(state: HubState) {
   return [
@@ -101,35 +85,35 @@ function Status({ state, error }: { state: HubState | null; error: string | null
     <div className="card status">
       <dl>
         <div>
-          <dt>Jobs</dt>
+          <dt>Upkeep jobs</dt>
           <dd>
             {active} active
             <small>of {state.jobCount.toString()} registered</small>
           </dd>
         </div>
         <div>
-          <dt>Dispatches</dt>
+          <dt>Checks requested</dt>
           <dd>
             {state.dispatchCount.toString()}
-            <small>{state.open.toString()} waiting for an answer</small>
+            <small>{state.open === 0n ? "all answered" : `${state.open.toString()} waiting for an answer`}</small>
           </dd>
         </div>
         <div>
-          <dt>Timer</dt>
+          <dt>Retry timer</dt>
           <dd>
-            {state.cronSubscribed ? "Listening" : "Off"}
-            <small>{state.cronSubscribed ? "something is pending" : "nothing pending"}</small>
+            {state.cronSubscribed ? "Running" : "Off"}
+            <small>{state.cronSubscribed ? "something is pending" : "nothing to retry"}</small>
           </dd>
         </div>
         <div>
-          <dt>Owed to jobs</dt>
+          <dt>Held for jobs</dt>
           <dd>
             {react(state.owedToJobs)} lREACT
-            <small>hub holds {react(state.hubBalance)}</small>
+            <small>the hub holds {react(state.hubBalance)}</small>
           </dd>
         </div>
         <div>
-          <dt>Reactive block</dt>
+          <dt>Latest Reactive block</dt>
           <dd>
             {state.head.toLocaleString("en-US")}
             <small>read every five seconds</small>
@@ -142,24 +126,29 @@ function Status({ state, error }: { state: HubState | null; error: string | null
 }
 
 // ------------------------------------------------------------------- jobs
+type Action = "pauseJob" | "resumeJob" | "cancelJob" | "poke" | "fundJob";
+
 function JobRow({ job, me, min, onDone }: { job: Job; me: Address | null; min: bigint; onDone: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
-  const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const mine = me && me.toLowerCase() === job.owner.toLowerCase();
-  const act = async (label: string, fn: "pauseJob" | "resumeJob" | "cancelJob" | "poke" | "fundJob", value = 0n) => {
+  const n = job.id.toString();
+  /** One wallet transaction for this job, announced in a pop-up from the wallet prompt to its result. */
+  const act = async (fn: Action, say: { doing: string; done: string; then?: string; failed: string }, value = 0n) => {
     if (!me || !HUB) return;
-    setBusy(label);
-    setNote(null);
+    setBusy(say.doing);
+    const notice = toast.pending(say.doing, `Approve it in your wallet. It may first ask to switch to ${lasna.name}.`);
     try {
-      await sendHub(me, { functionName: fn, args: [job.id], value });
-      setNote({ text: `${label}: done` });
+      const receipt = await sendHub(me, { functionName: fn, args: [job.id], value }, (hash) => notice.sent({ chainId: lasna.id, hash }));
+      notice.ok(say.done, say.then, { chainId: lasna.id, hash: receipt.transactionHash });
       onDone();
     } catch (e) {
-      setNote({ text: errorText(e), bad: true });
+      notice.fail(say.failed, errorText(e));
     } finally {
       setBusy(null);
     }
   };
+  const cancelling = job.status === "cancelled" ? "Collecting what is left of" : "Cancelling";
   const answered = job.performed + job.notNeeded + job.failed;
   return (
     <tr>
@@ -181,33 +170,66 @@ function JobRow({ job, me, min, onDone }: { job: Job; me: Address | null; min: b
         {mine ? (
           <div className="rowactions">
             {job.status !== "cancelled" && (
-              <button className="btn xs" disabled={!!busy} onClick={() => act("Add funds", "fundJob", min * 5n)}>
+              <button
+                className="btn xs"
+                disabled={!!busy}
+                onClick={() => act("fundJob", { doing: `Adding ${react(min * 5n)} lREACT to job ${n}`, done: `Added ${react(min * 5n)} lREACT to job ${n}`, failed: `Could not add funds to job ${n}` }, min * 5n)}
+              >
                 Add {react(min * 5n)} lREACT
               </button>
             )}
             {job.status === "active" && !job.kind.startsWith("once") && (
-              <button className="btn xs" disabled={!!busy} onClick={() => act("Check now", "poke")}>
+              <button
+                className="btn xs"
+                disabled={!!busy}
+                onClick={() => act("poke", { doing: `Asking for a check of job ${n}`, done: `Check requested for job ${n}`, then: "It shows up in Recent loops within a few seconds.", failed: `Could not request a check of job ${n}` })}
+              >
                 Check now
               </button>
             )}
             {job.status === "active" && (
-              <button className="btn xs" disabled={!!busy} onClick={() => act("Pause", "pauseJob")}>
+              <button
+                className="btn xs"
+                disabled={!!busy}
+                onClick={() => act("pauseJob", { doing: `Pausing job ${n}`, done: `Job ${n} paused`, then: "It keeps its balance and ignores events until you resume it.", failed: `Could not pause job ${n}` })}
+              >
                 Pause
               </button>
             )}
             {job.status === "off" && (
-              <button className="btn xs" disabled={!!busy} onClick={() => act("Resume", "resumeJob")}>
+              <button className="btn xs" disabled={!!busy} onClick={() => act("resumeJob", { doing: `Resuming job ${n}`, done: `Job ${n} resumed`, failed: `Could not resume job ${n}` })}>
                 Resume
               </button>
             )}
             {(job.status !== "cancelled" || job.balance > 0n) && (
-              <button className="btn xs" disabled={!!busy} onClick={() => act("Cancel and refund", "cancelJob")}>
+              <button className="btn xs" disabled={!!busy} onClick={() => setConfirming(true)}>
                 {job.status === "cancelled" ? "Collect the rest" : "Cancel and refund"}
               </button>
             )}
-            {job.status === "cancelled" && job.balance === 0n && !note && <span className="fine">Yours. Cancelled and refunded.</span>}
-            {busy && <span className="fine">{busy}: confirm in your wallet…</span>}
-            {note && <span className={`fine${note.bad ? " error" : ""}`}>{note.text}</span>}
+            {job.status === "cancelled" && job.balance === 0n && <span className="fine">Yours. Cancelled and refunded.</span>}
+            {busy && <span className="fine">Waiting for your wallet…</span>}
+            <Modal open={confirming} onClose={() => setConfirming(false)} title={job.status === "cancelled" ? `Collect the rest of job ${n}?` : `Cancel job ${n}?`}>
+              <p className="modal-lede">
+                {job.status === "cancelled"
+                  ? `The ${react(job.balance)} lREACT still held for this job goes back to your wallet.`
+                  : `The job stops for good and its unspent balance, ${react(job.balance)} lREACT, goes back to your wallet. A cancelled job cannot be restarted; you would register a new one.`}
+              </p>
+              <div className="modal-actions">
+                <button type="button" className="btn" onClick={() => setConfirming(false)}>
+                  Keep it
+                </button>
+                <button
+                  type="button"
+                  className="btn danger"
+                  onClick={() => {
+                    setConfirming(false);
+                    void act("cancelJob", { doing: `${cancelling} job ${n}`, done: job.status === "cancelled" ? `Collected the rest of job ${n}` : `Job ${n} cancelled and refunded`, then: "The lREACT is back in your wallet.", failed: `Could not cancel job ${n}` });
+                  }}
+                >
+                  {job.status === "cancelled" ? "Collect the rest" : "Cancel and refund"}
+                </button>
+              </div>
+            </Modal>
           </div>
         ) : (
           <Addr chainId={lasna.id} address={job.owner} />
@@ -221,6 +243,9 @@ function Jobs({ state, me, onDone }: { state: HubState | null; me: Address | nul
   return (
     <section className="console-section" id="jobs">
       <h2>Jobs</h2>
+      <p className="section-note">
+        One row for each upkeep contract Valtrex is keeping. {me ? "The jobs your wallet registered have their controls in the last column." : "Connect the wallet that registered a job to add funds, pause or cancel it."}
+      </p>
       {!state ? (
         <p className="empty">Reading jobs from the hub.</p>
       ) : state.jobs.length === 0 ? (
@@ -259,6 +284,10 @@ function Loops({ rows, state }: { rows: FeedRow[]; state: HubState | null }) {
   return (
     <section className="console-section" id="loops">
       <h2>Recent loops</h2>
+      <p className="section-note">
+        One row for each time a job was woken. Read it left to right: the event, the hub reacting on Reactive, the callback that checked and performed the upkeep, and the hub settling the bill. Every link opens that
+        transaction on a block explorer.
+      </p>
       {rows.length === 0 ? (
         <p className="empty">
           {state ? "No dispatch in the recent blocks that were read. A loop appears here the moment the hub reacts to an event." : "Reading the hub's events."}
@@ -339,7 +368,7 @@ function topicOf(text: string): bigint | null {
   return null;
 }
 
-function Register({ state, me, openWallet, walletError, onDone }: { state: HubState | null; me: Address | null; openWallet: () => void; walletError: string | null; onDone: () => void }) {
+function Register({ state, me, openWallet, onDone }: { state: HubState | null; me: Address | null; openWallet: () => void; onDone: () => void }) {
   const [kind, setKind] = useState<Kind>("event");
   const [target, setTarget] = useState("");
   const [origin, setOrigin] = useState(DEST_CHAIN_ID);
@@ -416,29 +445,37 @@ function Register({ state, me, openWallet, walletError, onDone }: { state: HubSt
     if (!me || !HUB || !RUNNER || problems.length) return;
     setBusy(true);
     setResult(null);
+    const notice = toast.pending("Registering your upkeep", `Approve it in your wallet. It may first ask to switch to ${lasna.name}.`);
     try {
-      const receipt = await sendHub(me, {
-        functionName: "registerJob",
-        args: [
-          {
-            chainId: BigInt(DEST_CHAIN_ID),
-            target: target as Address,
-            checkData: (checkData.trim() || "0x") as Hex,
-            gasLimit: 0n,
-            heartbeat: kind === "timer" ? Number(every) : 0,
-            perLog: kind === "log",
-            triggers: kind === "timer" ? [] : [{ chainId: BigInt(origin), emitter: emitter as Address, topic0: topic0!, topic1: topicOf(topic1)!, topic2: topicOf(topic2)!, topic3: IGNORE }],
-          },
-        ],
-        value: fundWei,
-      });
+      const receipt = await sendHub(
+        me,
+        {
+          functionName: "registerJob",
+          args: [
+            {
+              chainId: BigInt(DEST_CHAIN_ID),
+              target: target as Address,
+              checkData: (checkData.trim() || "0x") as Hex,
+              gasLimit: 0n,
+              heartbeat: kind === "timer" ? Number(every) : 0,
+              perLog: kind === "log",
+              triggers: kind === "timer" ? [] : [{ chainId: BigInt(origin), emitter: emitter as Address, topic0: topic0!, topic1: topicOf(topic1)!, topic2: topicOf(topic2)!, topic3: IGNORE }],
+            },
+          ],
+          value: fundWei,
+        },
+        (hash) => notice.sent({ chainId: lasna.id, hash }),
+      );
       const [ev] = parseEventLogs({ abi: hubAbi, logs: receipt.logs, eventName: "JobRegistered" });
       if (!ev) throw new Error("The transaction succeeded but no JobRegistered event was found.");
       const forwarder = await D.readContract({ address: RUNNER, abi: runnerAbi, functionName: "forwarderOf", args: [ev.args.jobId] });
       setResult({ jobId: ev.args.jobId, forwarder, tx: receipt.transactionHash });
+      notice.ok(`Job ${ev.args.jobId.toString()} registered`, `Funded with ${fund} lREACT. Its forwarder address is shown beside the form.`, { chainId: lasna.id, hash: receipt.transactionHash });
       onDone();
     } catch (err) {
-      setResult({ error: errorText(err) });
+      const text = errorText(err);
+      setResult({ error: text });
+      notice.fail("Could not register the upkeep", text);
     } finally {
       setBusy(false);
     }
@@ -447,6 +484,13 @@ function Register({ state, me, openWallet, walletError, onDone }: { state: HubSt
   return (
     <section className="console-section" id="register">
       <h2>Register your own upkeep</h2>
+      <p className="section-note">
+        For a <code>checkUpkeep</code> contract you have already deployed. To see a job run first, without deploying anything, use{" "}
+        <a className="link" href="#try">
+          Try it yourself
+        </a>{" "}
+        above.
+      </p>
       <form className="register" onSubmit={submit}>
         <div className="card fields">
           <label className="field">
@@ -563,10 +607,9 @@ function Register({ state, me, openWallet, walletError, onDone }: { state: HubSt
             </button>
           ) : (
             <button type="submit" className="pill solid" disabled={busy || problems.length > 0 || !HUB}>
-              {busy ? "Confirm in your wallet…" : `Register and fund with ${fund || "0"} lREACT`}
+              {busy ? "Waiting for your wallet…" : `Register and fund with ${fund || "0"} lREACT`}
             </button>
           )}
-          {walletError && <p className="message error">{walletError}</p>}
           {me && problems.length > 0 && <p className="message">{problems[0]}</p>}
           {result && "error" in result && <p className="message error">{result.error}</p>}
           {result && "jobId" in result && (
@@ -584,7 +627,7 @@ function Register({ state, me, openWallet, walletError, onDone }: { state: HubSt
 // ------------------------------------------------------------------- page
 function Console() {
   const { state, rows, error, refresh } = useHub();
-  const { address, error: walletError, open } = useWallet();
+  const { address, open } = useWallet();
   // A link such as /console/#try arrives before the sections have their height, so go there once the hub has been read.
   const jumped = useRef(false);
   useEffect(() => {
@@ -594,7 +637,7 @@ function Console() {
   }, [state]);
   return (
     <div className="page">
-      <Top here="console" />
+      <Top here="console" action={<WalletButton />} />
       <main className="wrap">
         <div className="console-head">
           <div>
@@ -602,6 +645,9 @@ function Console() {
               The hub on {LASNA_NAME}, read live <b>&gt;</b>
             </p>
             <h1>Console</h1>
+            <p className="console-lede">
+              Everything on this page is read straight from the two testnets, every five seconds. Nothing here costs real money: the only currencies are test ETH and lREACT, Reactive's test token.
+            </p>
           </div>
           {HUB && (
             <div className="console-tools">
@@ -625,12 +671,14 @@ function Console() {
             <Status state={state} error={error} />
             <Jobs state={state} me={address} onDone={refresh} />
             <Loops rows={rows} state={state} />
-            <TryIt state={state} rows={rows} me={address} openWallet={open} walletError={walletError} onDone={refresh} />
-            <Register state={state} me={address} openWallet={open} walletError={walletError} onDone={refresh} />
+            <TryIt state={state} rows={rows} me={address} openWallet={open} onDone={refresh} />
+            <Register state={state} me={address} openWallet={open} onDone={refresh} />
           </>
         )}
       </main>
       <Footer />
+      <WalletModal />
+      <Toasts />
     </div>
   );
 }

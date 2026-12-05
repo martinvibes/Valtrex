@@ -269,16 +269,17 @@ export class Feed {
 }
 
 // ---------------------------------------------------------------- wallet
-type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown>; on?: (event: string, fn: (...a: unknown[]) => void) => void };
-export const injected = () => (window as unknown as { ethereum?: Eip1193 }).ethereum;
-
-export async function connect(): Promise<Address> {
-  const provider = injected();
-  if (!provider) throw new Error("No wallet found in this browser. Install one (MetaMask, Rabby) and reload.");
-  const [address] = (await provider.request({ method: "eth_requestAccounts" })) as Address[];
-  if (!address) throw new Error("The wallet did not share an account.");
-  return address;
-}
+export type Eip1193 = {
+  request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
+  on?: (event: string, fn: (...a: unknown[]) => void) => void;
+  removeListener?: (event: string, fn: (...a: unknown[]) => void) => void;
+};
+/** The wallet the visitor picked in the connect pop-up. Until they pick one, the browser's default. */
+let chosen: Eip1193 | undefined;
+export const pickProvider = (provider?: Eip1193) => {
+  chosen = provider;
+};
+export const injected = () => chosen ?? (window as unknown as { ethereum?: Eip1193 }).ethereum;
 
 /** Asks the wallet to be on this chain, adding the network if the wallet does not know it. */
 export async function switchTo(chain: Chain) {
@@ -315,15 +316,61 @@ export async function lasnaFees() {
   return { maxPriorityFeePerGas: 1n, maxFeePerGas: (base * 12n) / 10n + 1n };
 }
 
-export const errorText = (e: unknown) => {
-  const m = e instanceof Error ? ((e as { shortMessage?: string }).shortMessage ?? e.message) : String(e);
-  return m.length > 260 ? `${m.slice(0, 260)}…` : m;
+/** What the hub's own refusals mean, in a sentence a visitor can act on. */
+const HUB_SAYS: Record<string, string> = {
+  SourceFull: "This event already has five jobs listening to it, which is the most the hub takes. Pick a different event.",
+  InsufficientFunding: "That is less lREACT than the hub asks a job to hold. Add more funding.",
+  JobNotActive: "This job is not running, so there is nothing to do. Resume it first.",
+  JobAlreadyActive: "This job is already running.",
+  JobIsCancelled: "This job was cancelled and cannot be used again. Register a new one.",
+  NotJobOwner: "Only the wallet that registered this job can do that. Switch to that account in your wallet.",
+  UnknownJob: "The hub has no job with that number.",
+  NoRunnerForChain: "Valtrex has no runner on that chain yet, so it cannot run an upkeep there.",
+  InvalidTarget: "That is not a usable upkeep address.",
+  InvalidTrigger: "The event to listen for is not valid. Check the emitting contract and the event.",
+  NothingToWakeJob: "A job needs an event or a timer to wake it.",
+  TooManyTriggers: "That is more events than one job may listen to.",
+  CheckDataTooLong: "The check data is longer than the hub accepts.",
+  InvalidGasLimit: "The gas limit is outside what the hub accepts.",
+  NotSupportedForLogJobs: "A log-trigger job runs once per log, so it cannot be checked by hand.",
 };
 
-/** Sends a transaction to the hub from the connected wallet and waits for it to be mined. */
-export async function sendHub(address: Address, call: { functionName: string; args: readonly unknown[]; value?: bigint }) {
+/** Turns whatever a wallet, a node or the hub threw into one plain sentence. */
+export const errorText = (e: unknown): string => {
+  let code: number | undefined;
+  let named = "";
+  let all = "";
+  let first = "";
+  for (let x = e as { code?: unknown; cause?: unknown; data?: { errorName?: string }; shortMessage?: string; message?: string; details?: string } | undefined, i = 0; x && i < 8; x = x.cause as typeof x, i++) {
+    if (typeof x.code === "number" && (code === undefined || x.code === 4001)) code = x.code;
+    if (x.data?.errorName) named = x.data.errorName;
+    first ||= x.shortMessage ?? x.message ?? "";
+    all += ` ${x.shortMessage ?? ""} ${x.message ?? ""} ${x.details ?? ""}`;
+  }
+  if (!first && !all.trim()) first = String(e);
+  named ||= Object.keys(HUB_SAYS).find((k) => new RegExp(`\\b${k}\\b`).test(all)) ?? "";
+
+  if (code === 4001 || /user (rejected|denied)|rejected the request|request rejected/i.test(all)) return "You cancelled it in your wallet. Nothing was sent.";
+  if (code === -32002 || /already pending|already processing/i.test(all)) return "Your wallet already has a request waiting. Open the wallet and answer it, then try again.";
+  const told = HUB_SAYS[named];
+  if (told) return told;
+  if (/insufficient funds|exceeds the balance|exceeds balance|not enough funds/i.test(all)) return "This wallet does not hold enough to pay for that, gas included. Top it up and try again.";
+  if (code === 4902 || /unrecognized chain|unknown chain/i.test(all)) return "Your wallet does not know this network and did not add it. Approve the request to add the network and try again.";
+  if (/does not match the target chain|chain mismatch|current chain of the wallet/i.test(all)) return "Your wallet is on a different network. Approve the network switch and try again.";
+  if (/failed to fetch|http request failed|network ?error|timed out|took too long|load failed/i.test(all)) return "Could not reach the network. Check your connection and try again.";
+  if (/no wallet/i.test(first)) return first;
+  if (/^The contract function|execution reverted/i.test(first)) {
+    const reason = /reverted with the following reason:\s*([^\n]+)/i.exec(all)?.[1]?.trim();
+    return reason ? `The contract refused it: ${reason}` : "The contract refused that. Nothing was changed.";
+  }
+  return first.length > 220 ? `${first.slice(0, 220)}…` : first || "Something went wrong. Try again.";
+};
+
+/** Sends a transaction to the hub from the connected wallet and waits for it to be mined. `onSent` hears the hash as soon as the wallet has sent it. */
+export async function sendHub(address: Address, call: { functionName: string; args: readonly unknown[]; value?: bigint }, onSent?: (hash: Hex) => void) {
   await useLasna();
   const hash = await wallet(address).writeContract({ address: HUB!, abi: hubAbi, chain: lasna, account: address, ...(await lasnaFees()), ...call } as never);
+  onSent?.(hash);
   const receipt = await L.waitForTransactionReceipt({ hash, pollingInterval: 800 });
   if (receipt.status !== "success") throw new Error("The transaction was mined but reverted.");
   return receipt;

@@ -51,7 +51,7 @@ export function Arrow() {
   );
 }
 
-export function Top({ here }: { here: "home" | "console" }) {
+export function Top({ here, action }: { here: "home" | "console"; action?: ReactNode }) {
   return (
     <>
       <header className="wrap nav">
@@ -72,22 +72,23 @@ export function Top({ here }: { here: "home" | "console" }) {
               <a href={HOME}>What Valtrex is</a>
               <a href={`${HOME}#measured`}>Measured</a>
               <a href="#try">Try it</a>
-              <a href="#register">Register</a>
+              <a href="#register">Register an upkeep</a>
             </>
           )}
           <a href={REPO} target="_blank" rel="noreferrer">
             Source
           </a>
         </nav>
-        {here === "home" ? (
-          <a className="pill solid sm" href={CONSOLE}>
-            Open console
-          </a>
-        ) : (
-          <a className="pill solid sm" href="#register">
-            Register an upkeep
-          </a>
-        )}
+        {action ??
+          (here === "home" ? (
+            <a className="pill solid sm" href={CONSOLE}>
+              Open console
+            </a>
+          ) : (
+            <a className="pill solid sm" href="#register">
+              Register an upkeep
+            </a>
+          ))}
       </header>
       <RehearsalNotice />
     </>

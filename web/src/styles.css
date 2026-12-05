@@ -2128,3 +2128,360 @@ select {
     animation: none;
   }
 }
+
+/* ------------------------------------------------- console: plain words */
+.console-lede {
+  max-width: 64ch;
+  margin-top: 14px;
+  font-size: 1rem;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.console-section > h2 + .section-note {
+  margin-top: 10px;
+}
+.section-note {
+  max-width: 92ch;
+  font-size: 0.95rem;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.section-note + * {
+  margin-top: 20px;
+}
+.section-note code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  color: var(--lamp);
+}
+.try-step h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.try-tag {
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 20px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.try-tag:first-of-type {
+  margin-left: 4px;
+}
+.try-step.now .try-tag {
+  border-color: var(--line-strong);
+  color: var(--bone);
+}
+
+/* ------------------------------------------------------ wallet and pop-ups */
+.wallet-button {
+  gap: 9px;
+}
+.wallet-button.dark {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+
+dialog.modal {
+  width: min(440px, calc(100vw - 28px));
+  max-width: none;
+  max-height: calc(100dvh - 28px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--bone);
+  overflow: visible;
+  /* A pop-up opened from inside a table must not pick up the table's type. */
+  font-family: var(--sans);
+  font-size: 1rem;
+  letter-spacing: normal;
+  text-align: left;
+  text-transform: none;
+  white-space: normal;
+}
+dialog.modal::backdrop {
+  background: rgba(5, 5, 6, 0.74);
+  backdrop-filter: blur(3px);
+}
+dialog.modal[open] .modal-box {
+  animation: rise 0.18s ease-out;
+}
+.modal-box {
+  max-height: calc(100dvh - 28px);
+  padding: 22px 22px 20px;
+  overflow-y: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+  white-space: normal;
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.modal-head h2 {
+  font-size: 1.3rem;
+  letter-spacing: -0.02em;
+}
+.modal-x,
+.toast-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+}
+.modal-x:hover,
+.toast-x:hover {
+  background: rgba(238, 235, 228, 0.07);
+  color: var(--bone);
+}
+.modal-lede {
+  margin-top: 8px;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.modal-box .fine {
+  margin-top: 16px;
+}
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+.modal-actions .btn {
+  flex: 1 1 auto;
+}
+.btn.danger {
+  border-color: rgba(255, 106, 92, 0.5);
+  color: var(--bad);
+}
+.btn.danger:hover {
+  border-color: var(--bad);
+  background: rgba(255, 106, 92, 0.08);
+}
+
+.wallet-list {
+  display: grid;
+  gap: 8px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.wallet-option {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 58px;
+  padding: 10px 14px 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+.wallet-option:hover:not(:disabled):not(.current) {
+  border-color: rgba(238, 235, 228, 0.5);
+  background: #1d1d21;
+}
+.wallet-option:disabled {
+  cursor: default;
+}
+.wallet-option:disabled:not(.asking) {
+  opacity: 0.45;
+}
+.wallet-option.asking {
+  border-color: var(--lamp);
+}
+.wallet-option.asking .wallet-state {
+  color: var(--lamp);
+}
+.wallet-option.current {
+  margin-top: 18px;
+  cursor: default;
+}
+.wallet-option.absent {
+  border-style: dashed;
+  background: transparent;
+}
+.wallet-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--line);
+  object-fit: cover;
+  font-style: normal;
+}
+.wallet-icon::before {
+  content: attr(data-letter);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--bone);
+}
+.wallet-name {
+  font-size: 1rem;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wallet-state {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.wallet-option.absent .wallet-state {
+  color: var(--bone);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.wallet-address {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--ink);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Bottom left: every button that starts a transaction sits on the right, and a notice must never cover the next one. */
+.toasts {
+  position: fixed;
+  left: 20px;
+  bottom: 20px;
+  z-index: 60;
+  display: grid;
+  gap: 10px;
+  width: min(380px, calc(100vw - 28px));
+  pointer-events: none;
+}
+.toast {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 14px 10px 14px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--raised);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+  animation: rise 0.2s ease-out;
+}
+.toast.ok {
+  border-color: rgba(60, 207, 142, 0.5);
+}
+.toast.error {
+  border-color: rgba(255, 106, 92, 0.55);
+}
+.toast-mark {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1;
+}
+.toast.ok .toast-mark {
+  background: var(--ok);
+  color: var(--ink);
+}
+.toast.error .toast-mark {
+  background: var(--bad);
+  color: var(--ink);
+}
+.toast.pending .toast-mark {
+  border: 2px solid rgba(255, 176, 32, 0.25);
+  border-top-color: var(--lamp);
+  animation: turn 0.8s linear infinite;
+}
+.toast-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding-top: 1px;
+}
+.toast-body strong {
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.toast-body span {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.toast-x {
+  width: 28px;
+  height: 28px;
+  margin-top: -4px;
+  font-size: 18px;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 640px) {
+  .toasts {
+    top: 12px;
+    bottom: auto;
+    left: 14px;
+  }
+  .console-lede {
+    font-size: 0.95rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.modal[open] .modal-box,
+  .toast {
+    animation: none;
+  }
+  .toast.pending .toast-mark {
+    animation-duration: 2.4s;
+  }
+}
