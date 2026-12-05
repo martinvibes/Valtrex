@@ -73,6 +73,7 @@ export function TryIt({ state, rows, me, openWallet, walletError, onDone }: { st
   const [faucetTx, setFaucetTx] = useState<Hex | null>(null);
   const [registered, setRegistered] = useState<{ jobId: bigint; tx: Hex; forwarder: Address } | null>(null);
   const [eventTx, setEventTx] = useState<Hex | null>(null);
+  const [waited, setWaited] = useState(0);
   const [took, setTook] = useState<{ seconds: number; blocks: number } | null>(null);
   const [refund, setRefund] = useState<{ tx: Hex; jobId: bigint } | null>(null);
 
@@ -106,6 +107,20 @@ export function TryIt({ state, rows, me, openWallet, walletError, onDone }: { st
       live = false;
     };
   }, [eventTx, performedTx]);
+
+  // While a loop is in flight, read the hub every second and a half instead of every five, and count the
+  // seconds: a subscription made moments ago may not have reached Reactive's nodes when the event was sent.
+  const inFlight = !!eventTx && !loop?.settledTx;
+  useEffect(() => {
+    setWaited(0);
+    if (!inFlight) return;
+    const started = Date.now();
+    const timer = setInterval(() => {
+      setWaited(Math.round((Date.now() - started) / 1000));
+      onDone();
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [inFlight, eventTx, onDone]);
 
   if (!SAMPLE || !WETH || !FAUCET || !RUNNER) return null;
 
@@ -194,6 +209,8 @@ export function TryIt({ state, rows, me, openWallet, walletError, onDone }: { st
   const funded = lreact !== null && lreact >= NEEDED;
   const shortOfEth = eth !== null && eth < FAUCET_ETH + parseEther("0.0002");
   const settled = !!loop?.settledTx;
+  /** The event went out, and half a minute later the hub has still not reacted to it. */
+  const unseen = !!eventTx && !loop && waited >= 30;
   const stage = (n: number): Stage => {
     const at = !me ? 1 : !mine ? (funded ? 3 : 2) : !eventTx || !settled ? 4 : 5;
     if (n === 2 && me && (funded || mine)) return "done";
@@ -294,8 +311,8 @@ export function TryIt({ state, rows, me, openWallet, walletError, onDone }: { st
             stage={stage(4)}
             action={
               mine && (
-                <button type="button" className={`pill sm ${eventTx && !settled ? "" : stage(4) === "now" ? "solid" : ""}`} onClick={sendEvent} disabled={!!busy || mine.status !== "active" || (!!eventTx && !settled)}>
-                  {busy === "event" ? "Confirm in your wallet…" : eventTx && !settled ? "Waiting for the loop…" : eventTx ? "Send another" : `Send a WETH ${source.noun}`}
+                <button type="button" className={`pill sm ${eventTx && !settled ? "" : stage(4) === "now" ? "solid" : ""}`} onClick={sendEvent} disabled={!!busy || mine.status !== "active" || (!!eventTx && !settled && !unseen)}>
+                  {busy === "event" ? "Confirm in your wallet…" : unseen ? "Send it again" : eventTx && !settled ? "Waiting for the loop…" : eventTx ? "Send another" : `Send a WETH ${source.noun}`}
                 </button>
               )
             }
@@ -319,6 +336,11 @@ export function TryIt({ state, rows, me, openWallet, walletError, onDone }: { st
                   <i>Settled and billed</i>
                   {settled ? <Tx chainId={lasna.id} hash={loop!.settledTx} /> : <em>–</em>}
                 </span>
+              </span>
+            )}
+            {unseen && (
+              <span className="message">
+                Nothing after {waited} seconds. A job registered moments ago may not have reached Reactive's nodes when the event went out. Send it again; the first one cost only gas.
               </span>
             )}
             {eventTx && settled && (

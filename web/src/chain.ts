@@ -293,6 +293,9 @@ export async function switchTo(chain: Chain) {
       method: "wallet_addEthereumChain",
       params: [{ chainId, chainName: chain.name, nativeCurrency: chain.nativeCurrency, rpcUrls: chain.rpcUrls.default.http, blockExplorerUrls: [chain.blockExplorers!.default.url] }],
     });
+    // Most wallets switch to a network as they add it. For those that only add it, ask once more.
+    const now = (await provider.request({ method: "eth_chainId" }).catch(() => null)) as string | null;
+    if (now && Number(now) !== chain.id) await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
   }
 }
 export const useLasna = () => switchTo(lasna);
